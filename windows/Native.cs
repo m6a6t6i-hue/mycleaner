@@ -1,0 +1,32 @@
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+namespace Myleaner;
+static class Native
+{
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern SafeFileHandle CreateFileW(string name,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template);
+    [DllImport("kernel32",SetLastError=true)]
+    static extern bool SetFileInformationByHandle(SafeFileHandle file,int kind,IntPtr info,uint size);
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct StreamInfo {public long size;[MarshalAs(UnmanagedType.ByValTStr,SizeConst=296)]public string name;}
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]static extern IntPtr FindFirstStreamW(string path,int level,out StreamInfo info,uint flags);
+    [DllImport("kernel32",CharSet=CharSet.Unicode,SetLastError=true)]static extern bool FindNextStreamW(IntPtr h,out StreamInfo info);
+    [DllImport("kernel32")]static extern bool FindClose(IntPtr h);
+    public static void CheckStreams(string path) {
+        var h=FindFirstStreamW(path,0,out var info,0);if(h==new IntPtr(-1)) throw new IOException("Nie zweryfikowano strumieni pliku.");
+        try { if(info.name!="::$DATA"||FindNextStreamW(h,out _)||Marshal.GetLastWin32Error()!=38)throw new IOException("Dodatkowe dane lub niepełna weryfikacja."); }
+        finally {FindClose(h);}
+    }
+    public static FileStream OpenForMove(string p) {
+        var handle=CreateFileW(p,0x80010000,0,IntPtr.Zero,3,0x00200000,IntPtr.Zero);
+        if(handle.IsInvalid){handle.Dispose();throw new IOException("Plik jest zajęty lub chroniony.");}
+        return new FileStream(handle,FileAccess.Read);
+    }
+    public static void Rename(FileStream stream,string dest) {
+        byte[] name=System.Text.Encoding.Unicode.GetBytes(dest);int lenOffset=IntPtr.Size*2;int nameOffset=lenOffset+4;int size=nameOffset+name.Length+8;
+        var p=Marshal.AllocHGlobal(size);
+        try {Marshal.Copy(new byte[size],0,p,size);Marshal.WriteInt32(p,lenOffset,name.Length);Marshal.Copy(name,0,IntPtr.Add(p,nameOffset),name.Length);
+            if(!SetFileInformationByHandle(stream.SafeFileHandle,3,p,(uint)size))throw new IOException("System odmówił przeniesienia pliku.");
+        }finally{Marshal.FreeHGlobal(p);}
+    }
+}

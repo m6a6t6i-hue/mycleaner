@@ -1,0 +1,40 @@
+name: Myleaner builds
+on:
+  push:
+    branches: [main]
+    paths: ['app/**','android/**','windows/**','.github/workflows/build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-contained true -o out
+      - run: |
+          & "out/Myleaner.exe" --self-test
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Myleaner-Windows-x64
+          path: out/Myleaner.exe
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle -p android assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Myleaner-Android
+          path: android/app/build/outputs/apk/debug/*.apk

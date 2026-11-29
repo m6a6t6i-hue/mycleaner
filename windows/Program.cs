@@ -1,0 +1,142 @@
+using System.Security.Cryptography;
+using System.Reflection;
+using System.Text.Json;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace Myleaner;
+static class Program
+{
+    [STAThread] static int Main(string[] args)
+    {
+        if (args.Contains("--self-test")) {
+            using var a = new MemoryStream(new byte[]{1,2,3});
+            using var b = new MemoryStream(new byte[]{1,2,3});
+            using var c = new MemoryStream(new byte[]{1,2,4});
+            if (!Files.Equal(a,b)) return 1;
+            a.Position=0;
+            return Files.Equal(a,c) ? 1 : 0;
+        }
+        ApplicationConfiguration.Initialize();
+        Application.Run(new Window());
+        return 0;
+    }
+}
+record Item(string id,string path,long size,long time,string hash,bool eligible);
+class Files
+{
+    public static bool Equal(Stream a,Stream b)
+    {
+        var x=new byte[131072]; var y=new byte[x.Length];
+        while(true) {
+            int n=a.ReadAtLeast(x,x.Length,false), m=b.ReadAtLeast(y,y.Length,false);
+            if(n!=m || !x.AsSpan(0,n).SequenceEqual(y.AsSpan(0,m))) return false;
+            if(n==0) return true;
+        }
+    }
+    static readonly HashSet<string> Protected=new(StringComparer.OrdinalIgnoreCase) {".git",".myleaner-quarantine","Windows","Program Files","Program Files (x86)","ProgramData","AppData","Android","backup","backups","kopie zapasowe","node_modules"};
+    static bool Unsafe(string p) {
+        for(var d=new DirectoryInfo(p);d!=null;d=d.Parent) {
+            if(Protected.Contains(d.Name) || (File.GetAttributes(d.FullName)&FileAttributes.ReparsePoint)!=0 || File.Exists(Path.Combine(d.FullName,".git")) || Directory.Exists(Path.Combine(d.FullName,".git"))) return true;
+        }
+        return false;
+    }
+    string root="";
+    Dictionary<string,Item> items=new();
+    static bool Plain(string p)=>(File.GetAttributes(p)&(FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Encrypted))==0;
+    static FileStream Open(string p)=>new(p,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
+    public object Scan(string folder) {
+        root=folder; items.Clear(); int skipped=0;
+        var dirs=new Stack<string>(); dirs.Push(root);
+        bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
+        while(dirs.Count>0) {
+            var dir=dirs.Pop();
+            try {
+                if(Unsafe(dir)) {skipped++;continue;}
+                foreach(string p in Directory.GetFileSystemEntries(dir)) try {
+                    if(!Plain(p)){skipped++;continue;}
+                    if(Directory.Exists(p)){dirs.Push(p);continue;}
+                    var f=new FileInfo(p);using var stream=Open(p);
+                    string hash=Convert.ToHexString(SHA256.HashData(stream)); string id=Guid.NewGuid().ToString("N");
+                    // Only loose numbered downloads may become candidates.
+                    bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@" \(\d+\)\.(pdf|txt|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible);
+                } catch(Exception){skipped++;}
+            } catch(Exception){skipped++;}
+        }
+        return new {files=items.Values.ToArray(),skipped,root};
+    }
+    public bool Compare(string a,string b) {
+        using var x=Open(PathOf(a));using var y=Open(PathOf(b));return Equal(x,y);
+    }
+    string PathOf(string id)=>Path.Combine(root,items[id].path);
+    public string Preview(string id) {
+        var p=PathOf(id);using var f=Open(p); byte[] buf=new byte[Math.Min(f.Length,32768)]; f.ReadExactly(buf);
+        return new System.Text.UTF8Encoding(false,true).GetString(buf);
+    }
+    string Vault=>Path.Combine(root,".myleaner-quarantine");
+    void CheckVault() {
+        if(!string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase)||Unsafe(root)) throw new IOException("Chroniona lokalizacja.");
+        if(Directory.Exists(Vault)&&(File.GetAttributes(Vault)&FileAttributes.ReparsePoint)!=0)throw new IOException("Nieprawidłowa kwarantanna.");
+    }
+    public object Move(string id,string keeper) {
+        CheckVault();var it=items[id];var keep=items[keeper];string p=PathOf(id),k=PathOf(keeper);
+        if(!it.eligible||id==keeper||Path.GetDirectoryName(k)!=root||!Plain(p)||!Plain(k)||!NumberedCopyOf(p,k)) throw new IOException("Nie potwierdzono pary pobrań.");
+        Native.CheckStreams(p);Native.CheckStreams(k);
+        Directory.CreateDirectory(Vault);CheckVault();
+        string batch=Path.Combine(Vault,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(batch);
+        string dest=Path.Combine(batch,Path.GetFileName(p));
+        using var held=Open(k);
+        // Keep the checked file handle open and rename that exact handle.
+        using var source=Native.OpenForMove(p);
+        if(!Equal(source,held))throw new IOException("Pliki zmieniły się.");
+        held.Position=0;
+        if(Convert.ToHexString(SHA256.HashData(held))!=keep.hash||keep.hash!=it.hash)throw new IOException("Skan jest nieaktualny.");
+        File.WriteAllText(Path.Combine(batch,"entry.json"),JsonSerializer.Serialize(new Entry(Path.GetFileName(p),Path.GetFileName(k),it.hash)));
+        Native.Rename(source,dest); items.Remove(id);return true;
+    }
+    static bool NumberedCopyOf(string p,string k)=>string.Equals(System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(p),@" \(\d+\)$","")+Path.GetExtension(p),Path.GetFileName(k),StringComparison.OrdinalIgnoreCase);
+    record Entry(string name,string keeper,string hash);
+    (string file,Entry entry) FindEntry(string id) {
+        CheckVault();if(!Guid.TryParseExact(id,"N",out _))throw new IOException();
+        var dir=Path.Combine(Vault,id);if(!Plain(dir))throw new IOException();
+        var meta=Path.Combine(dir,"entry.json");if(!Plain(meta))throw new IOException();
+        var e=JsonSerializer.Deserialize<Entry>(File.ReadAllText(meta))!;
+        foreach(string n in new[]{e.name,e.keeper}) if(string.IsNullOrWhiteSpace(n)||n!=Path.GetFileName(n)||n.Contains(':')||n=="."||n=="..")throw new IOException();
+        var p=Path.Combine(dir,e.name);if(!Plain(p))throw new IOException();
+        return (p,e);
+    }
+    public object Quarantine() {
+        var rows=new List<object>();if(root==""||!Directory.Exists(Vault))return rows;CheckVault();
+        foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(root,e.name),size=new FileInfo(p).Length});}catch(IOException){} 
+        return rows;
+    }
+    public object Restore(string id) { var (p,e)=FindEntry(id);File.Move(p,Path.Combine(root,e.name),false);return true; }
+}
+class Window:Form
+{
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();bool busy;
+    public Window(){
+        Text="Myleaner"; Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
+          try{
+            view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
+            await view.EnsureCoreWebView2Async();
+            view.CoreWebView2.Settings.AreDevToolsEnabled=false;
+            view.CoreWebView2.NewWindowRequested+=(_,e)=>e.Handled=true;
+            view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
+            view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
+              using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
+              if(busy){Reply(n,null,"Operacja w toku.");return;}busy=true;
+              try{
+                string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
+                object? result;
+                if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
+                else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
+                Reply(n,result,null);
+              }catch(Exception ex){Reply(n,null,ex.Message);}finally{busy=false;}
+            };
+            using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
+          }catch(Exception ex){MessageBox.Show(ex.Message,"Myleaner");Close();}
+        };
+    }
+    void Reply(int n,object? value,string? error)=>view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{n,value,error}));
+}

@@ -1,0 +1,69 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Myleaner</title><style>
+*{box-sizing:border-box}body{margin:0;color:#172c31;background:#f7f9f8;font:15px/1.5 system-ui,sans-serif}header{height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff;border-bottom:1px solid #dfe7e5}header b{font-size:19px}.mark{background:#08666a;color:white;border-radius:9px;padding:3px 10px;font-weight:800}header small{margin-left:auto;color:#506465}aside{position:fixed;top:64px;bottom:0;width:198px;padding:22px 12px;border-right:1px solid #dfe7e5;background:white}main{margin-left:198px;padding:36px clamp(18px,4vw,56px);max-width:1300px}h1{font-size:32px;letter-spacing:-1px;margin:0 0 8px}h2{font-size:19px;margin:22px 0 10px}p{margin:5px 0 14px;color:#506465}button,select{font:inherit;padding:9px 14px;border:1px solid #bdcecb;border-radius:8px;background:white;color:#203e40;cursor:pointer}button:disabled{opacity:.55}button:hover{background:#eef6f4}aside button{display:block;width:100%;text-align:left;border:0;margin-bottom:5px}button.sel{background:#daeeea;color:#074d50;font-weight:650}.primary{background:#096669;color:white;border:0}.primary:hover{background:#08575b}.card{background:white;border:1px solid #dbe5e2;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere}.row{padding:10px 0;border-bottom:1px solid #edf1ef;display:flex;align-items:center;gap:10px}.row:last-child{border:0}.row span:first-of-type{flex:1}small{font-size:12px;color:#536765}.buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.warn{color:#754c0c;background:#fff5df;padding:10px;border-radius:7px}pre{font:13px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cols>*{min-width:0}#msg{color:#744e16;white-space:pre-wrap}input{width:19px;height:19px;accent-color:#096669}.bar{height:6px;background:#c4e1db;border-radius:4px;margin:4px 0}dialog{max-width:min(900px,94vw);max-height:85vh;border:1px solid #c4d6d1;border-radius:14px;padding:22px;color:inherit}dialog::backdrop{background:#112c3480}select{max-width:100%}
+@media(max-width:700px){header{height:52px;padding:0 16px}aside{z-index:2;top:auto;bottom:0;width:100%;display:flex;padding:4px;background:white;border-top:1px solid #dfe7e5}aside button{padding:10px 1px;font-size:11px;text-align:center;margin:0}main{margin:0;padding:22px 14px 88px}h1{font-size:27px}.cols{grid-template-columns:1fr}.card{padding:13px}}
+</style></head><body><header><span class="mark">M</span><b>Myleaner</b><small>Less clutter. Nothing lost.</small></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
+'use strict';
+const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
+let serial=0,waiting=new Map(),state=null,duplicates=[],families=[],chosen=new Map(),tab='Przegląd',locked=false;
+function receive(m){const p=waiting.get(m.n);if(!p)return;waiting.delete(m.n);m.error?p.reject(Error(m.error)):p.resolve(m.value)}
+window.receive=receive;if(!android)window.chrome.webview.addEventListener('message',e=>receive(e.data));
+function rpc(op,...args){const n=++serial;return new Promise((resolve,reject)=>{waiting.set(n,{resolve,reject});const m={n,op,args};if(android)MyleanerAndroid.send(JSON.stringify(m));else chrome.webview.postMessage(m)})}
+function el(tag,text,parent,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;if(parent)parent.append(e);return e}
+function button(parent,label,handler,cls){const e=el('button',label,parent,cls);e.onclick=async()=>{if(locked)return;try{await handler()}catch(err){by('msg').textContent=err.message}};return e}
+const fmt=n=>new Intl.NumberFormat('pl',{style:'unit',unit:n>=1048576?'megabyte':'kilobyte',maximumFractionDigits:1}).format(n/(n>=1048576?1048576:1024));
+const base=p=>p.split(/[\\/]/).pop(),tabs=['Przegląd','Wersje','Kopie','Zajętość','Kwarantanna'];
+const group=(list,key)=>{let out=new Map;for(const f of list){const k=key(f);if(k!=null){if(!out.has(k))out.set(k,[]);out.get(k).push(f)}}return [...out.values()]};
+function version(path){let m=base(path).match(/^(.+?)[ _.-]+v?(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?(\.[^.]+)$/i);return m?{key:(m[1]+(m[3]||'')+m[4]).toLowerCase(),num:m[2]}:null}
+function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
+async function scan(){
+ locked=true;by('msg').textContent='';by('status').textContent='Odczytywanie plików…';
+ try{
+ const s=await rpc('scan');if(!s)return;
+ state=s;duplicates=[];families=[];chosen.clear();
+ for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
+ const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
+ for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
+ }
+ families=group(s.files,f=>version(f.path)?.key).filter(g=>g.length>1);
+ }finally{locked=false;render()}
+}
+function nav(){by('nav').replaceChildren();for(const t of tabs)button(by('nav'),t,()=>{tab=t;render()},t===tab?'sel':'')}
+function card(p=by('body')){return el('div',null,p,'card')}
+function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}
+function jump(t){tab=t;render()}
+async function compare(a,b){
+ const d=modal('Porównaj pliki');el('p',a.path+' ↔ '+b.path,d);const same=await rpc('equal',a.id,b.id);
+ el('strong',same?'Identyczna zawartość':'Różna zawartość',d);
+ const panels=el('div',null,d,'cols');for(const f of [a,b]){const panel=card(panels);el('b',f.path,panel);el('p',fmt(f.size)+' · '+new Date(f.time).toLocaleString('pl'),panel);
+ if(/\.(txt|md|json|csv|xml|cs|js|html|ini|yaml|yml|py)$/i.test(f.path)){try{el('pre',await rpc('preview',f.id),panel);if(f.size>32768)el('small','Podgląd pierwszych 32 KiB',panel)}catch{el('small','Podgląd tekstu niedostępny',panel)}}}
+ if(!same)el('p','Obie kopie pozostają na dysku.',d,'warn');
+}
+function copies(){
+ if(!duplicates.length)el('p','Brak potwierdzonych par w tym skanie.',by('body'));
+ for(const g of duplicates){const p=card();el('b',base(g[0].path)+' · '+g.length+' lokalizacje',p);
+ for(const f of g){const row=el('label',null,p,'row'),k=g.find(x=>numbered(f,x));if(k){const c=el('input',null,row);c.type='checkbox';c.checked=chosen.has(f.id);c.onchange=()=>{if(c.checked)chosen.set(f.id,k.id);else chosen.delete(f.id);render()}}el('span',f.path,row);el('small',chosen.has(f.id)?'Do kwarantanny':k?'Zachowaj':'Tylko odczyt',row)}}
+ if(chosen.size)button(by('body'),'Sprawdź plan ('+chosen.size+')',plan,'primary');
+}
+function plan(){const d=modal('Plan kwarantanny');const files=new Map(state.files.map(f=>[f.id,f]));for(const [id,k] of chosen){el('p','Przenieś: '+files.get(id).path+' · Zachowaj: '+files.get(k).path,d)}
+ el('p','Przeniesienie na tym samym dysku zwolni 0 B. Potwierdź, że zaznaczone pobrania nie są backupami ani plikami używanymi przez projekty.',d,'warn');
+ button(by('actions'),'Potwierdzam · Przenieś do kwarantanny',async()=>{by('dialog').close();locked=true;try{for(const [id,k] of chosen){await rpc('move',id,k);chosen.delete(id);state.files=state.files.filter(f=>f.id!==id);duplicates=duplicates.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1);families=families.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1)}}finally{locked=false;render()}},'primary')
+}
+function versions(){
+ if(!families.length)el('p','Brak grup o wspólnej nazwie i numerze wersji.',by('body'));
+ for(const g of families){const p=card();el('b',version(g[0].path).key,p);el('p',g.length+' pliki · grupa na podstawie nazw',p);
+ const controls=el('div',null,p,'buttons');const select=v=>{const s=el('select',null,controls);for(const f of g){const o=el('option',f.path,s);o.value=f.id} s.value=v.id;return s};
+ const a=select(g[0]),b=select(g[1]);button(controls,'Porównaj',()=>compare(g.find(f=>f.id===a.value),g.find(f=>f.id===b.value)));
+ button(p,'Wskaż najwyższy numer wersji',()=>{const sorted=[...g].sort((x,y)=>version(y.path).num.localeCompare(version(x.path).num,'en',{numeric:true}));b.value=sorted[0].id;if(a.value===b.value)a.value=sorted[1].id;compare(g.find(f=>f.id===a.value),sorted[0]).catch(e=>by('msg').textContent=e.message)});
+ }}
+async function render(){
+ nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:'Lokalna analiza plików i ich wersji';
+ if(tab==='Przegląd'){button(by('body'),state?'Wybierz folder ponownie':'Wybierz folder do analizy',scan,'primary');if(!state){el('p','Skan tylko odczytuje pliki.',card());return}
+ for(const [t,label] of [['Wersje',families.length+' grup wersji'],['Kopie',duplicates.length+' grup identycznych kopii'],['Zajętość',fmt(state.files.reduce((s,f)=>s+f.size,0))]])button(card(),label,()=>jump(t));return}
+ if(!state){button(by('body'),'Wybierz folder do analizy',scan,'primary');return}
+ if(tab==='Kopie')copies();
+ if(tab==='Wersje')versions();
+ if(tab==='Zajętość'){const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');el('span',f.path,r);el('small',fmt(f.size),r);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}
+ if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()})}}catch(e){el('p',e.message,p)}}
+}
+render();
+</script></body></html>
