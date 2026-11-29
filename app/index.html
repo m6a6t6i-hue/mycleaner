@@ -31,7 +31,7 @@ function nav(){by('nav').replaceChildren();for(const t of tabs)button(by('nav'),
 function card(p=by('body')){return el('div',null,p,'card')}
 function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}
 function jump(t){tab=t;render()}
-async function compare(a,b){
+async function compare(a,b,review=false){
  const d=modal('Porównaj pliki');el('p',a.path+' ↔ '+b.path,d);const same=await rpc('equal',a.id,b.id);
  el('strong',same?'Identyczna zawartość':'Różna zawartość',d);
  const previews=[];const panels=el('div',null,d,'cols');for(const f of [a,b]){const panel=card(panels);el('b',f.path,panel);el('p',fmt(f.size)+' · '+new Date(f.time).toLocaleString('pl'),panel);
@@ -45,6 +45,9 @@ async function compare(a,b){
  for(const r of diff){const row=el('div',null,d,'row');el('span',r.path,row);el('small',r.status,row)}
  }
  if(!same)el('p','Obie kopie pozostają na dysku.',d,'warn');
+ if(review&&!same&&a.versionEligible&&b.versionEligible&&previews.length===2){
+ button(by('actions'),'Wybierz starszy plik do kwarantanny…',()=>{const confirm=modal('Przenieść wybraną wersję?');el('p','Przenieś: '+state.root+' / '+a.path,confirm);el('p','Zachowaj: '+state.root+' / '+b.path,confirm);el('p','Te pliki różnią się. Potwierdź, że przeczytałeś różnice i lokalizacja pliku nie jest potrzebna aplikacji ani kopii zapasowej. Zwolnione teraz: 0 B.',confirm,'warn');button(by('actions'),'Potwierdzam · Przenieś',async()=>{by('dialog').close();await rpc('moveVersion',a.id,b.id);state.files=state.files.filter(f=>f.id!==a.id);families=families.map(g=>g.filter(f=>f.id!==a.id)).filter(g=>g.length>1);duplicates=duplicates.map(g=>g.filter(f=>f.id!==a.id)).filter(g=>g.length>1);for(const [id,k] of chosen)if(id===a.id||k===a.id)chosen.delete(id);render()})})}
+
 }
 function copies(){
  if(!duplicates.length)el('p','Brak potwierdzonych par w tym skanie.',by('body'));
@@ -71,7 +74,7 @@ function versions(){
  const cmp=(x,y)=>numeric?version(y.path).num.localeCompare(version(x.path).num,'en',{numeric:true}):y.time-x.time;
  const sorted=[...g].sort(cmp);if(cmp(sorted[0],sorted[1])===0){const d=modal('Kilka wersji ma tę samą kolejność');for(const f of sorted)button(d,'Wskaż '+f.path,()=>{decisions.set(key,f);by('dialog').close();render()});return;}
  decisions.set(key,sorted[0]);render()});
- if(prefer){const warning=button(p,'Sprawdź pozostałe wersje ('+(g.length-1)+')',()=>{const d=modal('Wersje wymagające sprawdzenia');for(const f of g.filter(x=>x.id!==prefer.id)){button(d,'Porównaj '+f.path,()=>compare(f,prefer));}el('p','Preferencja dotyczy tego skanu. Pozostałe wersje pozostają na dysku.',d)},'warn');button(p,'Zachowaj wszystkie',()=>{decisions.delete(key);render()})}
+ if(prefer){const warning=button(p,'Sprawdź pozostałe wersje ('+(g.length-1)+')',()=>{const d=modal('Wersje wymagające sprawdzenia');for(const f of g.filter(x=>x.id!==prefer.id)){button(d,'Porównaj '+f.path,()=>compare(f,prefer,true));}el('p','Preferencja dotyczy tego skanu. Pozostałe wersje pozostają na dysku.',d)},'warn');button(p,'Zachowaj wszystkie',()=>{decisions.delete(key);render()})}
  }}
 async function render(){
  nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:'Lokalna analiza plików i ich wersji';
@@ -81,7 +84,7 @@ async function render(){
  if(tab==='Kopie')copies();
  if(tab==='Wersje')versions();
  if(tab==='Zajętość'){const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');el('span',f.path,r);el('small',fmt(f.size),r);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}
- if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()})})}}catch(e){el('p',e.message,p)}}
+ if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});if(f.canPurge)button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()})})}}catch(e){el('p',e.message,p)}}
 }
 render();
 </script></body></html>

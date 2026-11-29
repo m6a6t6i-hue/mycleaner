@@ -31,7 +31,7 @@ static class Program
         return window.Result;
     }
 }
-record Item(string id,string path,long size,long time,string hash,bool eligible);
+record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible);
 class Files
 {
     public static bool Equal(Stream a,Stream b)
@@ -70,7 +70,9 @@ class Files
                     string hash=Convert.ToHexString(SHA256.HashData(stream)); string id=Guid.NewGuid().ToString("N");
                     // Only loose numbered downloads may become candidates.
                     bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@" \(\d+\)\.(pdf|txt|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible);
+                    if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
+                    bool manual=downloads && dir==root && VersionKey(f.Name)!=null && stream.Length<=32768;
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,manual);
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
@@ -91,9 +93,14 @@ class Files
         if(!string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase)||Unsafe(root)) throw new IOException("Chroniona lokalizacja.");
         if(Directory.Exists(Vault)&&(File.GetAttributes(Vault)&FileAttributes.ReparsePoint)!=0)throw new IOException("Nieprawidłowa kwarantanna.");
     }
-    public object Move(string id,string keeper) {
+    static string? VersionKey(string name) {
+        var m=System.Text.RegularExpressions.Regex.Match(name,@"^(.+?)[ _.-]+v?\d+(?:\.\d+)*(\.(?:txt|md|csv|json|xml))$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        return m.Success?(m.Groups[1].Value+m.Groups[2].Value).ToLowerInvariant():null;
+    }
+    public object Move(string id,string keeper,bool manual=false) {
         CheckVault();var it=items[id];var keep=items[keeper];string p=PathOf(id),k=PathOf(keeper);
-        if(!it.eligible||id==keeper||Path.GetDirectoryName(k)!=root||!Plain(p)||!Plain(k)||!NumberedCopyOf(p,k)) throw new IOException("Nie potwierdzono pary pobrań.");
+        bool allowed=manual ? it.versionEligible && keep.versionEligible && VersionKey(it.path)==VersionKey(keep.path) : it.eligible && NumberedCopyOf(p,k);
+        if(!allowed||id==keeper||Path.GetDirectoryName(k)!=root||!Plain(p)||!Plain(k)) throw new IOException("Nie potwierdzono pary pobrań.");
         Native.CheckStreams(p);Native.CheckStreams(k);
         Directory.CreateDirectory(Vault);CheckVault();
         string batch=Path.Combine(Vault,Guid.NewGuid().ToString("N"));Directory.CreateDirectory(batch);
@@ -101,14 +108,15 @@ class Files
         using var held=Open(k);
         // Keep the checked file handle open and rename that exact handle.
         using var source=Native.OpenForMove(p);
-        if(!Equal(source,held))throw new IOException("Pliki zmieniły się.");
+        if(!manual&&!Equal(source,held))throw new IOException("Pliki zmieniły się.");
+        source.Position=0;if(Convert.ToHexString(SHA256.HashData(source))!=it.hash)throw new IOException("Skan jest nieaktualny.");
         held.Position=0;
-        if(Convert.ToHexString(SHA256.HashData(held))!=keep.hash||keep.hash!=it.hash)throw new IOException("Skan jest nieaktualny.");
-        File.WriteAllText(Path.Combine(batch,"entry.json"),JsonSerializer.Serialize(new Entry(Path.GetFileName(p),Path.GetFileName(k),it.hash)));
+        if(Convert.ToHexString(SHA256.HashData(held))!=keep.hash||(!manual&&keep.hash!=it.hash))throw new IOException("Skan jest nieaktualny.");
+        File.WriteAllText(Path.Combine(batch,"entry.json"),JsonSerializer.Serialize(new Entry(Path.GetFileName(p),Path.GetFileName(k),it.hash,manual)));
         Native.Rename(source,dest); items.Remove(id);return true;
     }
     static bool NumberedCopyOf(string p,string k)=>string.Equals(System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(p),@" \(\d+\)$","")+Path.GetExtension(p),Path.GetFileName(k),StringComparison.OrdinalIgnoreCase);
-    record Entry(string name,string keeper,string hash);
+    record Entry(string name,string keeper,string hash,bool manual=false);
     (string file,Entry entry) FindEntry(string id) {
         CheckVault();if(!Guid.TryParseExact(id,"N",out _))throw new IOException();
         var dir=Path.Combine(Vault,id);if(!Plain(dir))throw new IOException();
@@ -120,12 +128,12 @@ class Files
     }
     public object Quarantine() {
         var rows=new List<object>();if(root==""||!Directory.Exists(Vault))return rows;CheckVault();
-        foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(root,e.name),size=new FileInfo(p).Length});}catch(IOException){} 
+        foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(root,e.name),size=new FileInfo(p).Length,canPurge=!e.manual});}catch(IOException){} 
         return rows;
     }
     public object Purge(string id) {
         var (p,e)=FindEntry(id);var k=Path.Combine(root,e.keeper);
-        if(!NumberedCopyOf(e.name,k)||!Plain(k))throw new IOException("Brak potwierdzonej kopii.");
+        if(e.manual||!NumberedCopyOf(e.name,k)||!Plain(k))throw new IOException("Brak potwierdzonej kopii.");
         Native.CheckStreams(p);Native.CheckStreams(k);
         using var keep=Open(k);using var source=Native.OpenForMove(p);
         if(!Equal(source,keep))throw new IOException("Kopia została zmieniona.");
@@ -157,7 +165,7 @@ class Window:Form
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
                 if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
-                else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
+                else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
               }catch(Exception ex){Reply(n,null,ex.Message);}finally{busy=false;}
             };
