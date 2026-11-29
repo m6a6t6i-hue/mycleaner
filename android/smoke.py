@@ -17,8 +17,8 @@ def find(label, tap=False, seconds=90):
     stop = time.monotonic() + seconds
     while time.monotonic() < stop:
         try:
-            adb("shell", "uiautomator", "dump", "/sdcard/myleaner-ui.xml")
-            root = ET.fromstring(adb("shell", "cat", "/sdcard/myleaner-ui.xml"))
+            adb("shell", "uiautomator", "dump", "/data/local/tmp/myleaner-ui.xml")
+            root = ET.fromstring(adb("shell", "cat", "/data/local/tmp/myleaner-ui.xml"))
         except (subprocess.SubprocessError, ET.ParseError):
             continue
         for node in root.iter("node"):
@@ -31,23 +31,38 @@ def find(label, tap=False, seconds=90):
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
             return
         time.sleep(.3)
-    print(adb("shell","cat","/sdcard/myleaner-ui.xml")[-7000:])
+    print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
     print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + label)
 
+adb("root")
+adb("wait-for-device")
+adb("shell","input","keyevent","KEYCODE_WAKEUP")
+adb("shell","wm","dismiss-keyguard")
+for _ in range(60):
+    if "mounted" in adb("shell","sm","list-volumes","all") and adb("shell","getprop","sys.boot_completed").strip()=="1": break
+    time.sleep(1)
 adb("install","-r","android/app/build/outputs/apk/debug/app-debug.apk")
-adb("shell","mkdir","-p","/sdcard/Documents/QA","/sdcard/Download/QA")
-adb("shell","dd","if=/dev/zero","of=/sdcard/Documents/QA/scan-proof-A.bin","bs=1048576","count=16")
-adb("shell","cp","/sdcard/Documents/QA/scan-proof-A.bin","/sdcard/Download/QA/scan-proof-B.bin")
+def seed(local, directory, name):
+    target="/data/media/0/"+directory+"/QA"
+    adb("shell","mkdir","-p",target)
+    adb("push",str(local),target+"/"+name)
+    adb("shell","chown","-R","media_rw:media_rw",target)
+    adb("shell","chmod","0775",target)
+    adb("shell","chmod","0664",target+"/"+name)
 with tempfile.TemporaryDirectory() as folder:
+    duplicate=Path(folder)/"scan-proof.bin"
+    duplicate.write_bytes(b"duplicate fixture"*65536)
+    seed(duplicate,"Documents","scan-proof-A.bin")
+    seed(duplicate,"Download","scan-proof-B.bin")
     png=Path(folder)/"qa-photo.png"
     def chunk(tag,data):
         return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
     png.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",8,8,8,2,0,0,0))+chunk(b"IDAT",zlib.compress((b"\x00"+b"\x11\x88\x99"*8)*8))+chunk(b"IEND",b""))
-    adb("push",str(png),"/sdcard/Documents/QA/qa-photo.png")
+    seed(png,"Documents","qa-photo.png")
     video=Path(folder)/"qa-video.mp4"
     subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","color=blue:size=160x120:rate=15","-t","1","-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True)
-    adb("push",str(video),"/sdcard/Documents/QA/qa-video.mp4")
+    seed(video,"Documents","qa-video.mp4")
     pdf=Path(folder)/"qa-pages.pdf"
     objects=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"]+[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 250 250] /Resources << >> >>"]*2
     data=bytearray(b"%PDF-1.4\n"); offsets=[]
@@ -56,10 +71,10 @@ with tempfile.TemporaryDirectory() as folder:
     start=len(data);data.extend(b"xref\n0 5\n0000000000 65535 f \n")
     for off in offsets:data.extend(("%010d 00000 n \n"%off).encode())
     data.extend(("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"%start).encode())
-    pdf.write_bytes(data);adb("push",str(pdf),"/sdcard/Documents/QA/qa-pages.pdf")
+    pdf.write_bytes(data);seed(pdf,"Documents","qa-pages.pdf")
     note=Path(folder)/"qa-note.txt"
     note.write_text("Tekst kontrolny ABC",encoding="utf8")
-    adb("push",str(note),"/sdcard/Documents/QA/qa-note.txt")
+    seed(note,"Documents","qa-note.txt")
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
