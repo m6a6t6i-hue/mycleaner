@@ -1,9 +1,11 @@
 <!doctype html><html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Myleaner</title><style>
 *{box-sizing:border-box}body{margin:0;color:#172c31;background:#f7f9f8;font:15px/1.5 system-ui,sans-serif}header{height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff;border-bottom:1px solid #dfe7e5}header b{font-size:19px}.mark{background:#08666a;color:white;border-radius:9px;padding:3px 10px;font-weight:800}header small{margin-left:auto;color:#506465}aside{position:fixed;top:64px;bottom:0;width:198px;padding:22px 12px;border-right:1px solid #dfe7e5;background:white}main{margin-left:198px;padding:36px clamp(18px,4vw,56px);max-width:1300px}h1{font-size:32px;letter-spacing:-1px;margin:0 0 8px}h2{font-size:19px;margin:22px 0 10px}p{margin:5px 0 14px;color:#506465}button,select{font:inherit;padding:9px 14px;border:1px solid #bdcecb;border-radius:8px;background:white;color:#203e40;cursor:pointer}button:disabled{opacity:.55}button:hover{background:#eef6f4}aside button{display:block;width:100%;text-align:left;border:0;margin-bottom:5px}button.sel{background:#daeeea;color:#074d50;font-weight:650}.primary{background:#096669;color:white;border:0}.primary:hover{background:#08575b}.card{background:white;border:1px solid #dbe5e2;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere}.row{padding:10px 0;border-bottom:1px solid #edf1ef;display:flex;align-items:center;gap:10px}.row:last-child{border:0}.row span:first-of-type{flex:1}small{font-size:12px;color:#536765}.buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.warn{color:#754c0c;background:#fff5df;padding:10px;border-radius:7px}pre{font:13px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cols>*{min-width:0}#msg{color:#744e16;white-space:pre-wrap}input{width:19px;height:19px;accent-color:#096669}.bar{height:6px;background:#c4e1db;border-radius:4px;margin:4px 0}dialog{max-width:min(900px,94vw);max-height:85vh;border:1px solid #c4d6d1;border-radius:14px;padding:22px;color:inherit}dialog::backdrop{background:#112c3480}select{max-width:100%}
 @media(max-width:700px){header{height:52px;padding:0 16px}aside{z-index:2;top:auto;bottom:0;width:100%;display:flex;padding:4px;background:white;border-top:1px solid #dfe7e5}aside button{padding:10px 1px;font-size:11px;text-align:center;margin:0}main{margin:0;padding:22px 14px 88px}h1{font-size:27px}.cols{grid-template-columns:1fr}.card{padding:13px}}
-</style></head><body><header><span class="mark">M</span><b>Myleaner</b><small>Less clutter. Nothing lost.</small></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
+body.mobile header{height:52px;padding:0 18px}.mobile aside{position:fixed;top:auto;bottom:0;width:100%;display:flex;z-index:2;padding:5px 12px;background:white;border-top:1px solid #dfe7e5}.mobile aside button{flex:1;min-height:46px;text-align:center;font-size:14px;margin:0}.mobile main{margin:0;padding:24px 18px 90px}.mobile h1{font-size:27px}.mobile p:empty{display:none}.mobile #body>.primary{width:100%;min-height:48px}.mobile .metric{border:0;border-bottom:1px solid #dfe7e5;background:transparent;border-radius:0;width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;padding:16px 3px}.mobile .metric strong{color:#08666a}.mobile #body .scanpanel{padding:18px;margin:4px 0}.mobile progress{width:100%;height:10px;accent-color:#096669;margin:12px 0}.mobile .current{font-size:13px;overflow-wrap:anywhere;color:#536765}.mobile dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:700px;border-radius:16px 16px 0 0;padding:20px;max-height:86vh}.mobile dialog h2{margin-top:0}.mobile .cols{grid-template-columns:1fr}.mobile #status{font-size:13px}
+</style></head><body><header><span class="mark">M</span><b>Myleaner</b></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
 'use strict';
 const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
+if(android)document.body.classList.add('mobile');
 let decisions=new Map();let serial=0,waiting=new Map(),state=null,duplicates=[],families=[],chosen=new Map(),tab='Przegląd',locked=false;
 function receive(m){const p=waiting.get(m.n);if(!p)return;waiting.delete(m.n);m.error?p.reject(Error(m.error)):p.resolve(m.value)}
 window.receive=receive;if(!android)window.chrome.webview.addEventListener('message',e=>receive(e.data));
@@ -15,19 +17,41 @@ const base=p=>p.split(/[\\/]/).pop(),tabs=['Przegląd','Wersje','Kopie','Zajęto
 const group=(list,key)=>{let out=new Map;for(const f of list){const k=key(f);if(k!=null){if(!out.has(k))out.set(k,[]);out.get(k).push(f)}}return [...out.values()]};
 function version(path){const plain=base(path);const label=plain.match(/^(.+?)[ _.-]+(final(?:na)?\d*|draft\d*|kopia|ostateczna|wersja[ _.-]*\d+)(\.[^.]+)$/i);if(label)return {key:(label[1]+label[3]).toLowerCase(),num:''};let m=base(path).match(/^(.+?)[ _.-]+v?(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?(\.[^.]+)$/i);return m?{key:(m[1]+(m[3]||'')+m[4]).toLowerCase(),num:m[2]}:null}
 function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
+const scanLabel=()=>android?'Skanuj całą pamięć':state?'Wybierz folder ponownie':'Wybierz folder do analizy';
+function duration(s){s=Math.ceil(s);if(s<60)return s+' s';if(s<3600)return Math.floor(s/60)+' min '+s%60+' s';return Math.floor(s/3600)+' godz. '+Math.floor(s%3600/60)+' min'}
+function progressPanel(){
+ by('body').replaceChildren();by('status').textContent='';const box=el('div',null,by('body'),'card scanpanel');
+ for(const [tag,id] of [['b','phase'],['progress','progress'],['p','counter'],['strong','eta'],['p','current']]){const node=el(tag,null,box,id==='current'?'current':'');node.id=id}
+ by('phase').textContent='Sprawdzanie dostępu do pamięci…';
+}
+window.scanProgress=function(p){
+ if(!by('progress'))return;by('phase').textContent=p.phase;by('current').textContent=p.path||'';
+ const meter=by('progress');if(p.budget>0){meter.max=p.budget;meter.value=p.done;}else meter.removeAttribute('value');
+ by('counter').textContent=p.phase==='Wyszukiwanie plików'?p.files+' plików · '+p.folders+' folderów':
+ p.checked+' / '+p.count+' · '+(p.budget?Math.min(100,Math.floor(100*p.done/p.budget))+'%':'');
+ by('eta').textContent=p.eta>=0?'Pozostało około '+duration(p.eta):p.phase==='Wyszukiwanie plików'?'Ustalanie rozmiaru skanu…':'Szacowanie czasu…';
+};
+async function loadPhoneScan(s){
+ const files=[];for(let start=0;start<s.count;start+=256){
+ const page=await rpc('page',String(start));files.push(...page);
+ window.scanProgress({phase:'Wczytywanie wyników',checked:files.length,count:s.count,budget:s.count,done:files.length,eta:0});
+ }
+ s.files=files;return group(files,f=>f.group>=0?f.group:null).filter(g=>g.length>1);
+}
 async function scan(){
  locked=true;by('msg').textContent='';by('status').textContent='Odczytywanie plików…';
+ if(android)progressPanel();
  try{
  const s=await rpc('scan');if(!s)return;
  state=s;decisions.clear();duplicates=[];families=[];chosen.clear();
- for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
+ if(android)duplicates=await loadPhoneScan(s);else for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
  const keys=new Set(s.files.map(f=>version(f.path)?.key).filter(Boolean));families=group(s.files,f=>version(f.path)?.key||(keys.has(base(f.path).toLowerCase())?base(f.path).toLowerCase():null)).filter(g=>g.length>1);
  }finally{locked=false;render()}
 }
-function nav(){by('nav').replaceChildren();for(const t of tabs)button(by('nav'),t,()=>{tab=t;render()},t===tab?'sel':'')}
+function nav(){by('nav').replaceChildren();for(const t of (android?tabs.slice(0,3):tabs))button(by('nav'),t,()=>{tab=t;render()},(t===tab||(android&&tab==='Zajętość'&&t==='Przegląd'))?'sel':'')}
 function card(p=by('body')){return el('div',null,p,'card')}
 function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}
 function jump(t){tab=t;render()}
@@ -77,10 +101,11 @@ function versions(){
  if(prefer){const warning=button(p,'Sprawdź pozostałe wersje ('+(g.length-1)+')',()=>{const d=modal('Wersje wymagające sprawdzenia');for(const f of g.filter(x=>x.id!==prefer.id)){button(d,'Porównaj '+f.path,()=>compare(f,prefer,true));}el('p','Preferencja dotyczy tego skanu. Pozostałe wersje pozostają na dysku.',d)},'warn');button(p,'Zachowaj wszystkie',()=>{decisions.delete(key);render()})}
  }}
 async function render(){
- nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:'Lokalna analiza plików i ich wersji';
- if(tab==='Przegląd'){button(by('body'),state?'Wybierz folder ponownie':'Wybierz folder do analizy',scan,'primary');if(!state){el('p','Skan tylko odczytuje pliki.',card());return}
+ nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:android?'':'Lokalna analiza plików i ich wersji';
+ if(tab==='Przegląd'){button(by('body'),scanLabel(),scan,'primary');if(!state){if(!android)el('p','Skan tylko odczytuje pliki.',card());return}
+ if(android){for(const [label,value,t] of [['Wersje',families.length,'Wersje'],['Identyczne kopie',duplicates.length,'Kopie'],['Zajętość',fmt(state.files.reduce((sum,f)=>sum+f.size,0)),'Zajętość']]){const row=button(by('body'),label,()=>jump(t),'metric');el('strong',String(value),row)}return}
  for(const [t,label] of [['Wersje',families.length+' grup wersji'],['Kopie',duplicates.length+' grup identycznych kopii'],['Zajętość',fmt(state.files.reduce((s,f)=>s+f.size,0))]])button(card(),label,()=>jump(t));return}
- if(!state){button(by('body'),'Wybierz folder do analizy',scan,'primary');return}
+ if(!state){button(by('body'),scanLabel(),scan,'primary');return}
  if(tab==='Kopie')copies();
  if(tab==='Wersje')versions();
  if(tab==='Zajętość'){const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');el('span',f.path,r);el('small',fmt(f.size),r);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}

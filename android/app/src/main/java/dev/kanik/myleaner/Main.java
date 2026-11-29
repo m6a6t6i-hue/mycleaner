@@ -2,7 +2,10 @@ package dev.kanik.myleaner;
 
 import android.app.*;
 import android.content.*;
-import android.database.Cursor;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.provider.Settings;
+import android.os.storage.*;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
@@ -17,7 +20,7 @@ import java.util.concurrent.*;
 public final class Main extends Activity {
     private WebView web;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
-    private final Map<String,Uri> files=new HashMap<>();
+    private List<DeviceScan.Item> files=Collections.emptyList();
     private int pending=-1;
     public void onCreate(Bundle state){
         super.onCreate(state); web=new WebView(this);setContentView(web);
@@ -33,18 +36,23 @@ public final class Main extends Activity {
         @JavascriptInterface public void send(String raw){
             try{
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
-                if("scan".equals(op)){runOnUiThread(()->{if(pending>=0){reply(n,null,"Operacja w toku.");return;}pending=n;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),91);});return;}
+                if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
                 worker.execute(()->{try{
                     switch(op){
                         case "zip":
-                            try(InputStream x=open(files.get(a.getString(0)));InputStream y=open(files.get(a.getString(1)))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
-                        case "equal": reply(n,equal(files.get(a.getString(0)),files.get(a.getString(1))),null);break;
-                        case "document":try(InputStream in=open(files.get(a.getString(0)))){reply(n,Archives.document(getCacheDir(),in),null);}break;
+                            try(InputStream x=open(file(a,0));InputStream y=open(file(a,1))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
+                        case "equal": reply(n,equal(file(a,0),file(a,1)),null);break;
+                        case "document":try(InputStream in=open(file(a,0))){reply(n,Archives.document(getCacheDir(),in),null);}break;
                         case "preview":
-                            try(InputStream in=open(files.get(a.getString(0)))) {
+                            try(InputStream in=open(file(a,0))) {
                                 byte[] data=new byte[32768];int count=fill(in,data);
                                 reply(n,java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data,0,count)).toString(),null);
                             } break;
+                        case "page":{
+                            int from=a.getInt(0);JSONArray page=new JSONArray();
+                            for(int i=from;i<files.size()&&i<from+256;i++)page.put(files.get(i).json(i));
+                            reply(n,page,null);break;
+                        }
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
@@ -52,42 +60,60 @@ public final class Main extends Activity {
             }catch(JSONException ignored){}
         }
     }
-    @Override protected void onActivityResult(int request,int result,Intent data){
-        super.onActivityResult(request,result,data);if(request!=91)return;int n=pending;pending=-1;
-        if(result!=RESULT_OK||data==null||data.getData()==null){reply(n,null,null);return;}
-        Uri uri=data.getData(); if(!"com.android.externalstorage.documents".equals(uri.getAuthority())){reply(n,null,"Wybierz folder w pamięci urządzenia lub na karcie SD.");return;}
-        worker.execute(()->{try{reply(n,scan(uri),null);}catch(Exception e){reply(n,null,"Nie można zeskanować folderu.");}});
+    private File file(JSONArray args,int index)throws Exception {return files.get(args.getInt(index)).path;}
+    private boolean allowed(){
+        return Build.VERSION.SDK_INT>=30 ? Environment.isExternalStorageManager()
+            : checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;
+    }
+    private void requestScan(int n){
+        if(pending!=-1){reply(n,null,"Skan już trwa.");return;}
+        pending=n;
+        if(allowed()){startScan();return;}
+        try {
+            if(Build.VERSION.SDK_INT>=30){
+                try{startActivityForResult(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,Uri.parse("package:"+getPackageName())),91);}
+                catch(ActivityNotFoundException ex){startActivityForResult(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),91);}
+            }else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},91);
+        }catch(Exception ex){pending=-1;reply(n,null,"Nie można otworzyć ustawień dostępu do pamięci.");}
+    }
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==91)afterPermission();}
+    @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==91)afterPermission();}
+    private void afterPermission(){
+        if(pending==-1)return;
+        if(allowed())startScan();else{int n=pending;pending=-1;reply(n,null,"Pełny skan wymaga dostępu do plików w pamięci urządzenia.");}
+    }
+    private void startScan(){
+        final int n=pending;
+        worker.execute(()->{
+            try{
+                List<File> roots=new ArrayList<>();
+                if(Build.VERSION.SDK_INT>=30){
+                    for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){
+                        File root=v.getDirectory();
+                        if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState())))roots.add(root);
+                    }
+                }else{
+                    for(File dir:getExternalFilesDirs(null)){
+                        if(dir==null)continue;
+                        File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();
+                        if(root!=null)roots.add(root);
+                    }
+                }
+                if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
+                DeviceScan scan=new DeviceScan((event)->runOnUiThread(()->{
+                    if(!isDestroyed())web.evaluateJavascript("window.scanProgress("+event.toString()+")",null);
+                }));
+                JSONObject result=scan.run(roots);files=scan.items;reply(n,result,null);
+            }catch(Exception ex){reply(n,null,"Skan przerwany: "+ex.getMessage());}
+            finally{runOnUiThread(()->pending=-1);}
+        });
     }
     static int fill(InputStream in,byte[] b)throws IOException {int total=0;while(total<b.length){int n=in.read(b,total,b.length-total);if(n<0)break;total+=n;}return total;}
-    InputStream open(Uri u)throws IOException {InputStream in=getContentResolver().openInputStream(u);if(in==null)throw new IOException();return in;}
-    boolean equal(Uri a,Uri b)throws IOException {
+    InputStream open(File file)throws IOException {return new FileInputStream(file);}
+    boolean equal(File a,File b)throws IOException {
         try(InputStream x=open(a);InputStream y=open(b)){byte[] bx=new byte[65536],by=new byte[65536];
             while(true){int n=fill(x,bx),m=fill(y,by);if(n!=m)return false;for(int i=0;i<n;i++)if(bx[i]!=by[i])return false;if(n==0)return true;}
         }
-    }
-    JSONObject scan(Uri tree)throws Exception {
-        files.clear();JSONArray rows=new JSONArray();int skipped=0;String root=DocumentsContract.getTreeDocumentId(tree);
-        ArrayDeque<String[]> dirs=new ArrayDeque<>();dirs.push(new String[]{root,""});Set<String> visited=new HashSet<>();
-        String[] cols={Document.COLUMN_DOCUMENT_ID,Document.COLUMN_DISPLAY_NAME,Document.COLUMN_MIME_TYPE,Document.COLUMN_LAST_MODIFIED};
-        while(!dirs.isEmpty()){
-            String[] dir=dirs.pop();if(!visited.add(dir[0]))continue;
-            Uri children=DocumentsContract.buildChildDocumentsUriUsingTree(tree,dir[0]);
-            try(Cursor c=getContentResolver().query(children,cols,null,null,null)){
-                if(c==null){skipped++;continue;}
-                while(c.moveToNext())try{
-                    String id=c.getString(0),name=c.getString(1),path=dir[1]+name;
-                    if(Document.MIME_TYPE_DIR.equals(c.getString(2))){
-                        if(name.startsWith(".")||name.equalsIgnoreCase("Android")||name.equalsIgnoreCase("backups")){skipped++;continue;}
-                        dirs.push(new String[]{id,path+"/"});continue;
-                    }
-                    Uri file=DocumentsContract.buildDocumentUriUsingTree(tree,id);MessageDigest md=MessageDigest.getInstance("SHA-256");long size=0;
-                    try(InputStream in=open(file)){byte[] buf=new byte[65536];int k;while((k=in.read(buf))!=-1){md.update(buf,0,k);size+=k;}}
-                    String key=UUID.randomUUID().toString();files.put(key,file);
-                    rows.put(new JSONObject().put("id",key).put("path",path).put("size",size).put("time",c.getLong(3)).put("hash",android.util.Base64.encodeToString(md.digest(),android.util.Base64.NO_WRAP)).put("eligible",false));
-                }catch(Exception ex){skipped++;}
-            }catch(Exception e){skipped++;}
-        }
-        return new JSONObject().put("files",rows).put("skipped",skipped).put("root",root);
     }
     void reply(int n,Object value,String error){
         try {String payload=new JSONObject().put("n",n).put("value",value==null?JSONObject.NULL:value).put("error",error==null?JSONObject.NULL:error).toString();

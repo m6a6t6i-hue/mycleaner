@@ -1,0 +1,101 @@
+package dev.kanik.myleaner;
+
+import android.os.SystemClock;
+import android.util.Base64;
+import java.io.*;
+import java.nio.file.Files;
+import java.security.MessageDigest;
+import java.util.*;
+import org.json.*;
+
+final class DeviceScan {
+    interface Listener {void report(JSONObject event);}
+    static final class Item {
+        final File path;
+        final long size,time;
+        int group=-1;
+        Item(File file){path=file;size=file.length();time=file.lastModified();}
+        boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
+        JSONObject json(int i)throws JSONException{
+            return new JSONObject().put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
+                .put("size",size).put("time",time).put("group",group);
+        }
+    }
+    final List<Item> items=new ArrayList<>();
+    final Listener listener;
+    final byte[] left=new byte[131072],right=new byte[left.length];
+    long last=-1000,start,done,budget,consumed;
+    int folders,skipped,checked,count;
+    String phase="Wyszukiwanie plików";
+    DeviceScan(Listener listener){this.listener=listener;}
+    void progress(File f,boolean force)throws IOException,JSONException {
+        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+        long now=SystemClock.elapsedRealtime();
+        if(!force&&now-last<250)return;
+        last=now;
+        double rate=start==0?0:consumed*1000.0/Math.max(1,now-start);
+        long eta=rate>0&&now-start>=600?(long)Math.ceil(Math.max(0,budget-done)/rate):-1;
+        listener.report(new JSONObject().put("phase",phase).put("path",f==null?"":f.getAbsolutePath())
+            .put("files",items.size()).put("folders",folders).put("checked",checked).put("count",count)
+            .put("done",done).put("budget",budget).put("eta",eta));
+    }
+    void readBytes(int n,File f)throws Exception {consumed+=n;done+=n;progress(f,false);}
+    JSONObject run(List<File> roots)throws Exception {
+        ArrayDeque<File> dirs=new ArrayDeque<>();Set<String> seen=new HashSet<>();
+        for(File root:roots)if(seen.add(root.getCanonicalPath()))dirs.add(root);
+        Map<Long,List<Item>> sizes=new HashMap<>();progress(null,true);
+        while(!dirs.isEmpty()){
+            File dir=dirs.removeLast();folders++;progress(dir,false);File[] children=dir.listFiles();
+            if(children==null){skipped++;continue;}
+            for(File f:children){
+                progress(dir,false);
+                if(Files.isSymbolicLink(f.toPath())){skipped++;continue;}
+                if(f.isDirectory()){
+                    String name=f.getName();File parent=f.getParentFile();
+                    if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){skipped++;continue;}
+                    if(seen.add(f.getCanonicalPath()))dirs.add(f);
+                }else if(f.isFile()&&f.canRead()){
+                    Item i=new Item(f);items.add(i);sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
+                }else skipped++;
+            }
+        }
+        Map<String,List<Item>> hashes=new HashMap<>();MessageDigest md=MessageDigest.getInstance("SHA-256");
+        long maximumVerify=0;
+        for(List<Item> list:sizes.values())if(list.size()>1){long size=list.get(0).size;budget+=size*list.size();maximumVerify+=2L*size*(list.size()-1);count+=list.size();}
+        budget+=maximumVerify;start=SystemClock.elapsedRealtime();phase="Odczytywanie plików";progress(null,true);
+        for(List<Item> list:sizes.values()){
+            if(list.size()<2)continue;
+            for(Item item:list){
+                long before=done;md.reset();
+                try(InputStream in=new FileInputStream(item.path)){
+                    int n;while((n=in.read(left))!=-1){md.update(left,0,n);readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
+                    if(done-before!=item.size||!item.unchanged())throw new IOException();
+                    String hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);
+                    hashes.computeIfAbsent(hash,k->new ArrayList<>()).add(item);
+                }catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
+                checked++;done=before+item.size;progress(item.path,false);
+            }
+        }
+        sizes.clear();budget=done;count=checked=0;
+        for(List<Item> g:hashes.values()){budget+=2L*g.get(0).size*(g.size()-1);count+=g.size()-1;}
+        phase="Porównywanie kopii";progress(null,true);int group=0;
+        for(List<Item> g:hashes.values()){
+            Item a=g.get(0);
+            for(int i=1;i<g.size();i++){
+                Item b=g.get(i);long before=done;
+                try{if(equal(a,b))a.group=b.group=group;}
+                catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
+                done=before+2L*b.size;checked++;progress(b.path,false);
+            }group++;
+        }
+        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped);
+    }
+    boolean equal(Item a,Item b)throws Exception{
+        if(!a.unchanged()||!b.unchanged())return false;
+        long read=0;try(InputStream x=new FileInputStream(a.path);InputStream y=new FileInputStream(b.path)){
+            while(true){int n=Main.fill(x,left),m=Main.fill(y,right);readBytes(n+m,b.path);
+                if(n!=m)return false;for(int i=0;i<n;i++)if(left[i]!=right[i])return false;if(n==0)break;read+=n;if(read>a.size)return false;}
+        }
+        return read==a.size&&a.unchanged()&&b.unchanged();
+    }
+}

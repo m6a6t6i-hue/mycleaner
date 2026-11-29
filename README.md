@@ -2,7 +2,7 @@
 
 Less clutter. Nothing lost.
 
-Lokalna aplikacja do porównywania plików w ręcznie wybranym folderze. Wersję Windows x64 i testowy APK znajdziesz w Releases tego repozytorium. Windows korzysta z Microsoft Edge WebView2 Runtime. Android wymaga wersji 8 lub nowszej.
+Lokalna aplikacja do porównywania plików w pamięci współdzielonej Androida lub folderze wybranym w Windows. Wersję Windows x64 i testowy APK znajdziesz w Releases tego repozytorium. Windows korzysta z Microsoft Edge WebView2 Runtime. Android wymaga wersji 8 lub nowszej.
 
 ## Pierwsza wersja
 
@@ -10,7 +10,7 @@ Lokalna aplikacja do porównywania plików w ręcznie wybranym folderze. Wersję
 - Wersje można porównać po nazwie lub ręcznie wskazać dwa pliki. Dostępne są podgląd tekstu, tekst główny DOCX oraz różnice wpisów ZIP. Identyczność tekstu nie oznacza identyczności dokumentu.
 - Kwarantanna Windows obejmuje ograniczoną grupę luźnych pobrań w standardowym folderze Downloads. Kandydatem na kopię jest numerowany plik obok oryginału. Pliki z dodatkowymi strumieniami są wykluczone. Przeniesienie wymaga potwierdzenia.
 - Dla ponumerowanych wersji krótkich dokumentów tekstowych w Downloads można po obejrzeniu treści jawnie przenieść wskazaną wersję do kwarantanny. Trwałe czyszczenie jest dostępne tylko dla duplikatów z ponownie zweryfikowaną zachowaną kopią. Przywracanie nigdy nie nadpisuje istniejącej ścieżki.
-- Android analizuje lokalne dokumenty przez systemowy selektor w trybie odczytu. Brak uprawnienia do zapisu jest zamierzony w tej wersji.
+- Android skanuje zamontowaną pamięć współdzieloną i kartę SD po udzieleniu dostępu do plików. Pokazuje bieżącą ścieżkę, postęp i szacowany czas. Katalogi prywatne aplikacji są pomijane. Analiza odbywa się lokalnie w trybie odczytu.
 - Kwarantanna mieści się na tym samym woluminie. Samo przeniesienie zwalnia 0 bajtów.
 
 ## Kompilacja
