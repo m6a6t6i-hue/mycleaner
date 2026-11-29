@@ -2,6 +2,7 @@
 *{box-sizing:border-box}body{margin:0;color:#172c31;background:#f7f9f8;font:15px/1.5 system-ui,sans-serif}header{height:64px;display:flex;align-items:center;gap:12px;padding:0 24px;background:#fff;border-bottom:1px solid #dfe7e5}header b{font-size:19px}.mark{background:#08666a;color:white;border-radius:9px;padding:3px 10px;font-weight:800}header small{margin-left:auto;color:#506465}aside{position:fixed;top:64px;bottom:0;width:198px;padding:22px 12px;border-right:1px solid #dfe7e5;background:white}main{margin-left:198px;padding:36px clamp(18px,4vw,56px);max-width:1300px}h1{font-size:32px;letter-spacing:-1px;margin:0 0 8px}h2{font-size:19px;margin:22px 0 10px}p{margin:5px 0 14px;color:#506465}button,select{font:inherit;padding:9px 14px;border:1px solid #bdcecb;border-radius:8px;background:white;color:#203e40;cursor:pointer}button:disabled{opacity:.55}button:hover{background:#eef6f4}aside button{display:block;width:100%;text-align:left;border:0;margin-bottom:5px}button.sel{background:#daeeea;color:#074d50;font-weight:650}.primary{background:#096669;color:white;border:0}.primary:hover{background:#08575b}.card{background:white;border:1px solid #dbe5e2;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere}.row{padding:10px 0;border-bottom:1px solid #edf1ef;display:flex;align-items:center;gap:10px}.row:last-child{border:0}.row span:first-of-type{flex:1}small{font-size:12px;color:#536765}.buttons{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.warn{color:#754c0c;background:#fff5df;padding:10px;border-radius:7px}pre{font:13px/1.55 Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:380px;overflow:auto}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.cols>*{min-width:0}#msg{color:#744e16;white-space:pre-wrap}input{width:19px;height:19px;accent-color:#096669}.bar{height:6px;background:#c4e1db;border-radius:4px;margin:4px 0}dialog{max-width:min(900px,94vw);max-height:85vh;border:1px solid #c4d6d1;border-radius:14px;padding:22px;color:inherit}dialog::backdrop{background:#112c3480}select{max-width:100%}
 @media(max-width:700px){header{height:52px;padding:0 16px}aside{z-index:2;top:auto;bottom:0;width:100%;display:flex;padding:4px;background:white;border-top:1px solid #dfe7e5}aside button{padding:10px 1px;font-size:11px;text-align:center;margin:0}main{margin:0;padding:22px 14px 88px}h1{font-size:27px}.cols{grid-template-columns:1fr}.card{padding:13px}}
 body.mobile header{height:52px;padding:0 18px}.mobile aside{position:fixed;top:auto;bottom:0;width:100%;display:flex;z-index:2;padding:5px 12px;background:white;border-top:1px solid #dfe7e5}.mobile aside button{flex:1;min-height:46px;text-align:center;font-size:14px;margin:0}.mobile main{margin:0;padding:24px 18px 90px}.mobile h1{font-size:27px}.mobile p:empty{display:none}.mobile #body>.primary{width:100%;min-height:48px}.mobile .metric{border:0;border-bottom:1px solid #dfe7e5;background:transparent;border-radius:0;width:100%;display:flex;justify-content:space-between;align-items:center;text-align:left;padding:16px 3px}.mobile .metric strong{color:#08666a}.mobile #body .scanpanel{padding:18px;margin:4px 0}.mobile progress{width:100%;height:10px;accent-color:#096669;margin:12px 0}.mobile .current{font-size:13px;overflow-wrap:anywhere;color:#536765}.mobile dialog{position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:700px;border-radius:16px 16px 0 0;padding:20px;max-height:86vh}.mobile dialog h2{margin-top:0}.mobile .cols{grid-template-columns:1fr}.mobile #status{font-size:13px}
+.mobile .pair{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;margin:16px 0}.mobile .pair select{width:100%;min-height:44px}.mobile .query{width:100%;height:46px;padding:8px;border:1px solid #bdcecb;border-radius:8px}.mobile .filepick{width:100%;border:0;border-bottom:1px solid #dfe7e5;text-align:left}.mobile .filepick small{display:block;overflow-wrap:anywhere}.mobile .metric small{margin-left:10px;white-space:nowrap;background:#e6efed;padding:2px 6px;border-radius:5px}
 </style></head><body><header><span class="mark">M</span><b>Myleaner</b></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
 'use strict';
 const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
@@ -19,16 +20,18 @@ function version(path){const plain=base(path);const label=plain.match(/^(.+?)[ _
 function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
 const scanLabel=()=>android?'Skanuj całą pamięć':state?'Wybierz folder ponownie':'Wybierz folder do analizy';
 function duration(s){s=Math.ceil(s);if(s<60)return s+' s';if(s<3600)return Math.floor(s/60)+' min '+s%60+' s';return Math.floor(s/3600)+' godz. '+Math.floor(s%3600/60)+' min'}
+let scanTimer=null;
 function progressPanel(){
  by('body').replaceChildren();by('status').textContent='';const box=el('div',null,by('body'),'card scanpanel');
- for(const [tag,id] of [['b','phase'],['progress','progress'],['p','counter'],['strong','eta'],['p','current']]){const node=el(tag,null,box,id==='current'?'current':'');node.id=id}
+ for(const [tag,id] of [['b','phase'],['progress','progress'],['p','counter'],['strong','eta'],['p','current'],['small','elapsed']]){const node=el(tag,null,box,id==='current'?'current':'');node.id=id}
  by('phase').textContent='Sprawdzanie dostępu do pamięci…';
+ const start=Date.now();scanTimer=setInterval(()=>{const node=by('elapsed');if(node)node.textContent='Upłynęło '+duration((Date.now()-start)/1000)},1000);
 }
 window.scanProgress=function(p){
  if(!by('progress'))return;by('phase').textContent=p.phase;by('current').textContent=p.path||'';
  const meter=by('progress');if(p.budget>0){meter.max=p.budget;meter.value=p.done;}else meter.removeAttribute('value');
  by('counter').textContent=p.phase==='Wyszukiwanie plików'?p.files+' plików · '+p.folders+' folderów':
- p.checked+' / '+p.count+' · '+(p.budget?Math.min(100,Math.floor(100*p.done/p.budget))+'%':'');
+ p.checked+' / '+p.count+(p.phase==='Wczytywanie wyników'?' wyników':' plików')+(p.budget?' · '+Math.min(100,Math.floor(100*p.done/p.budget))+'%':'')+(p.budget&&p.phase!=='Wczytywanie wyników'?' · '+fmt(p.done):'');
  by('eta').textContent=p.eta>=0?'Pozostało około '+duration(p.eta):p.phase==='Wyszukiwanie plików'?'Ustalanie rozmiaru skanu…':'Szacowanie czasu…';
 };
 async function loadPhoneScan(s){
@@ -43,18 +46,18 @@ async function scan(){
  if(android)progressPanel();
  try{
  const s=await rpc('scan');if(!s)return;
- state=s;decisions.clear();duplicates=[];families=[];chosen.clear();
- if(android)duplicates=await loadPhoneScan(s);else for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
+ const phoneCopies=android?await loadPhoneScan(s):[];phoneGroup=null;state=s;decisions.clear();duplicates=phoneCopies;families=[];chosen.clear();
+ if(!android) for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
  const keys=new Set(s.files.map(f=>version(f.path)?.key).filter(Boolean));families=group(s.files,f=>version(f.path)?.key||(keys.has(base(f.path).toLowerCase())?base(f.path).toLowerCase():null)).filter(g=>g.length>1);
- }finally{locked=false;render()}
+ }finally{clearInterval(scanTimer);locked=false;render()}
 }
-function nav(){by('nav').replaceChildren();for(const t of (android?tabs.slice(0,3):tabs))button(by('nav'),t,()=>{tab=t;render()},(t===tab||(android&&tab==='Zajętość'&&t==='Przegląd'))?'sel':'')}
+function nav(){by('nav').replaceChildren();for(const t of (android?tabs.slice(0,3):tabs))button(by('nav'),t,()=>{phoneGroup=null;tab=t;render()},(t===tab||(android&&tab==='Zajętość'&&t==='Przegląd'))?'sel':'')}
 function card(p=by('body')){return el('div',null,p,'card')}
 function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}
-function jump(t){tab=t;render()}
+function jump(t){phoneGroup=null;tab=t;render()}
 async function compare(a,b,review=false){
  const d=modal('Porównaj pliki');el('p',a.path+' ↔ '+b.path,d);const same=await rpc('equal',a.id,b.id);
  el('strong',same?'Identyczna zawartość':'Różna zawartość',d);
@@ -68,7 +71,7 @@ async function compare(a,b,review=false){
  el('strong','Różnice we wpisach: '+diff.length+' / '+rows.length,d);
  for(const r of diff){const row=el('div',null,d,'row');el('span',r.path,row);el('small',r.status,row)}
  }
- if(!same)el('p','Obie kopie pozostają na dysku.',d,'warn');
+ if(!android&&!same)el('p','Obie kopie pozostają na dysku.',d,'warn');
  if(review&&!same&&a.versionEligible&&b.versionEligible&&previews.length===2){
  button(by('actions'),'Wybierz starszy plik do kwarantanny…',()=>{const confirm=modal('Przenieść wybraną wersję?');el('p','Przenieś: '+state.root+' / '+a.path,confirm);el('p','Zachowaj: '+state.root+' / '+b.path,confirm);el('p','Te pliki różnią się. Potwierdź, że przeczytałeś różnice i lokalizacja pliku nie jest potrzebna aplikacji ani kopii zapasowej. Zwolnione teraz: 0 B.',confirm,'warn');button(by('actions'),'Potwierdzam · Przenieś',async()=>{by('dialog').close();await rpc('moveVersion',a.id,b.id);state.files=state.files.filter(f=>f.id!==a.id);families=families.map(g=>g.filter(f=>f.id!==a.id)).filter(g=>g.length>1);duplicates=duplicates.map(g=>g.filter(f=>f.id!==a.id)).filter(g=>g.length>1);for(const [id,k] of chosen)if(id===a.id||k===a.id)chosen.delete(id);render()})})}
 
@@ -83,7 +86,47 @@ function plan(){const d=modal('Plan kwarantanny');const files=new Map(state.file
  el('p','Przeniesienie na tym samym dysku zwolni 0 B. Potwierdź, że zaznaczone pobrania nie są backupami ani plikami używanymi przez projekty.',d,'warn');
  button(by('actions'),'Potwierdzam · Przenieś do kwarantanny',async()=>{by('dialog').close();locked=true;try{for(const [id,k] of chosen){await rpc('move',id,k);chosen.delete(id);state.files=state.files.filter(f=>f.id!==id);duplicates=duplicates.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1);families=families.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1)}}finally{locked=false;render()}},'primary')
 }
-function versions(){
+function phonePicker(selected,choose){
+ const d=modal('Wybierz plik'),input=el('input',null,d,'query');input.type='search';input.placeholder='Szukaj nazwy lub ścieżki';
+ const list=el('div',null,d);function filter(){list.replaceChildren();let shown=0;
+ for(const f of state.files){if(!f.path.toLocaleLowerCase().includes(input.value.toLocaleLowerCase()))continue;if(++shown>75)break;
+ const b=button(list,base(f.path),()=>{by('dialog').close();choose(f)},'filepick');el('small',f.path,b)}
+ if(shown>75)el('small','Zawęź wyszukiwanie, aby zobaczyć kolejne pliki.',list)}
+ input.oninput=filter;filter();input.focus()
+}
+let phoneGroup=null,detailEpoch=0;
+function phoneVersions(){
+ const host=by('body');if(phoneGroup){phoneVersionDetail(phoneGroup);return}
+ if(state.files.length>=2)button(host,'Porównaj dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>compare(a,b))),'primary');
+ if(!families.length){el('p','Brak wykrytych wersji.',host);return}
+ for(const g of families){const key=g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path);
+ const row=button(host,key,()=>{phoneGroup=g;render()},'metric');el('strong',String(g.length)+' ›',row)}
+}
+function phoneVersionDetail(g){
+ const host=by('body'),name=g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path);
+ by('title').textContent=name;by('status').textContent=g.length+' wersji · '+fmt(g.reduce((n,f)=>n+f.size,0));
+ button(host,'‹ Wersje',()=>{phoneGroup=null;render()});
+ const pair=el('div',null,host,'pair');
+ const ordered=[...g].sort((a,b)=>(version(a.path)?.num||'').localeCompare(version(b.path)?.num||'','pl',{numeric:true})||a.time-b.time);
+ const select=(value,label)=>{const s=el('select',null,pair);s.setAttribute('aria-label',label);for(const f of ordered){const o=el('option',version(f.path)?.num||base(f.path),s);o.value=f.id} s.value=value.id;return s};
+ const a=select(ordered[0],'Pierwsza wersja');el('span','↔',pair);const b=select(ordered[ordered.length-1],'Druga wersja');
+ const out=el('section',null,host);
+ async function change(){const epoch=++detailEpoch;out.replaceChildren();const x=g.find(f=>f.id===a.value),y=g.find(f=>f.id===b.value);if(x===y){el('p','Wybierz dwie różne wersje.',out);return}
+ const numeric=g.every(f=>version(f.path)?.num);const key=g[0].id;
+ const preference=button(out,decisions.has(key)?'Zachowaj wszystkie':numeric?'Wskaż najwyższą wersję':'Wskaż ostatnio zmodyfikowaną',()=>{if(decisions.has(key))decisions.delete(key);else{const latest=numeric?ordered[ordered.length-1]:[...g].sort((l,r)=>r.time-l.time)[0];decisions.set(key,latest)}change()});
+ if(decisions.has(key))el('p','Do zachowania: '+base(decisions.get(key).path),out);
+ if(!/\.zip$/i.test(x.path)||!/\.zip$/i.test(y.path)){button(out,'Porównaj zawartość',()=>compare(x,y),'primary');return}
+ const stateLabel=el('p','Porównywanie zawartości…',out);
+ try{const rows=await rpc('zip',x.id,y.id);if(epoch!==detailEpoch||!out.isConnected)return;
+ const changed=rows.filter(r=>r.status!=='Bez zmian');stateLabel.textContent=changed.length+' różnic · '+rows.length+' wpisów';
+ for(const r of changed){const label=r.status.replace('w A','w '+(version(x.path)?.num||'A')).replace('w B','w '+(version(y.path)?.num||'B'));
+ const row=button(out,base(r.path),()=>{const d=modal(base(r.path));el('p',r.path,d);el('b',label,d);el('p',base(x.path)+' ↔ '+base(y.path),d)},'metric');el('small',label,row)}
+ }catch(e){stateLabel.textContent=e.message}
+ }
+ a.onchange=b.onchange=change;change()
+}
+function versions(){if(android){phoneVersions();return}
+
  if(state.files.length>=2){const panel=card();el('b','Dowolne dwa pliki',panel);const box=el('div',null,panel,'buttons');
  const picks=[0,1].map(idx=>{const select=el('select',null,box);for(const f of state.files){const opt=el('option',f.path,select);opt.value=f.id}select.selectedIndex=idx;return select});
  button(box,'Porównaj',()=>compare(...picks.map(s=>state.files.find(f=>f.id===s.value))))}
