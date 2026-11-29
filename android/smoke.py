@@ -1,5 +1,6 @@
 """Exercise the permission round trip, whole-device scan and exact-copy results."""
-import base64
+import zlib
+import struct
 import tempfile
 from pathlib import Path
 import re
@@ -28,6 +29,8 @@ def find(label, tap=False, seconds=90):
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
             return
         time.sleep(.3)
+    print(adb("shell","cat","/sdcard/myleaner-ui.xml")[-7000:])
+    print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + label)
 
 adb("install","-r","android/app/build/outputs/apk/debug/app-debug.apk")
@@ -36,11 +39,27 @@ adb("shell","dd","if=/dev/zero","of=/sdcard/Documents/QA/scan-proof-A.bin","bs=1
 adb("shell","cp","/sdcard/Documents/QA/scan-proof-A.bin","/sdcard/Download/QA/scan-proof-B.bin")
 with tempfile.TemporaryDirectory() as folder:
     png=Path(folder)/"qa-photo.png"
-    png.write_bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jOioAAAAASUVORK5CYII="))
+    def chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+    png.write_bytes(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",8,8,8,2,0,0,0))+chunk(b"IDAT",zlib.compress((b"\x00"+b"\x11\x88\x99"*8)*8))+chunk(b"IEND",b""))
     adb("push",str(png),"/sdcard/Documents/QA/qa-photo.png")
+    video=Path(folder)/"qa-video.mp4"
+    subprocess.run(["ffmpeg","-loglevel","error","-f","lavfi","-i","color=blue:size=160x120:rate=15","-t","1","-c:v","libx264","-pix_fmt","yuv420p",str(video)],check=True)
+    adb("push",str(video),"/sdcard/Documents/QA/qa-video.mp4")
+    pdf=Path(folder)/"qa-pages.pdf"
+    objects=[b"<< /Type /Catalog /Pages 2 0 R >>",b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>"]+[b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 250 250] /Resources << >> >>"]*2
+    data=bytearray(b"%PDF-1.4\n"); offsets=[]
+    for i,obj in enumerate(objects,1):
+        offsets.append(len(data));data.extend(str(i).encode()+b" 0 obj\n"+obj+b"\nendobj\n")
+    start=len(data);data.extend(b"xref\n0 5\n0000000000 65535 f \n")
+    for off in offsets:data.extend(("%010d 00000 n \n"%off).encode())
+    data.extend(("trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n"%start).encode())
+    pdf.write_bytes(data);adb("push",str(pdf),"/sdcard/Documents/QA/qa-pages.pdf")
     note=Path(folder)/"qa-note.txt"
     note.write_text("Tekst kontrolny ABC",encoding="utf8")
     adb("push",str(note),"/sdcard/Documents/QA/qa-note.txt")
+adb("shell","input","keyevent","KEYCODE_WAKEUP")
+adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("Skanuj całą pamięć",tap=True)
 for attempt in range(15):
@@ -58,12 +77,15 @@ print("One scan found byte-identical files in Documents and Download.")
 
 find("Przegląd",tap=True)
 find("Zajętość",tap=True)
-for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC")]:
+for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True)
     find("Szukaj nazwy lub ścieżki",tap=True)
     adb("shell","input","text",filename)
     adb("shell","input","keyevent","4")
     find("/Documents/QA/"+filename,tap=True)
     find(expected)
+    if filename.endswith(".pdf"):
+        find("›",tap=True)
+        find("Strona 2 / 2")
     find("Zamknij",tap=True)
 print("Photo and document previews opened and returned to results.")

@@ -47,6 +47,11 @@ sealed class PreviewWindow : Form
             await ShowPage(0);return;
         }
         string mime=ext switch{".jpg" or ".jpeg"=>"image/jpeg",".png"=>"image/png",".gif"=>"image/gif",".webp"=>"image/webp",".bmp"=>"image/bmp",".avif"=>"image/avif",".mp4" or ".m4v"=>"video/mp4",".mov"=>"video/quicktime",".webm"=>"video/webm",".mkv"=>"video/x-matroska",".mp3"=>"audio/mpeg",".wav"=>"audio/wav",".m4a"=>"audio/mp4",".ogg"=>"audio/ogg",".flac"=>"audio/flac",_=>""};
+        if(ext is ".jpg" or ".jpeg" or ".bmp" or ".png" or ".gif"){
+            using var input=File.OpenRead(path);using var decoded=Image.FromStream(input,true,true);
+            var pic=new PictureBox{Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,Image=new Bitmap(decoded)};
+            body.Controls.Add(pic);pic.Disposed+=(_,_)=>pic.Image?.Dispose();accept.Enabled=true;return;
+        }
         if(mime!=""){await ShowMedia(mime);return;}
         string content=await Task.Run(()=>{
             if(ext==".docx")return Archives.DocumentText(path);

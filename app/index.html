@@ -91,7 +91,7 @@ function plan(){const d=modal('Plan kwarantanny');const files=new Map(state.file
  const confirm=button(by('actions'),'Potwierdzam · Przenieś do kwarantanny',async()=>{by('dialog').close();locked=true;try{for(const [id,k] of chosen){await rpc('move',id,k);chosen.delete(id);state.files=state.files.filter(f=>f.id!==id);duplicates=duplicates.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1);families=families.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1)}}finally{locked=false;render()}},'primary');confirm.disabled=true
 }
 function phonePicker(selected,choose){
- const d=modal('Wybierz plik'),input=el('input',null,d,'query');input.type='search';input.placeholder='Szukaj nazwy lub ścieżki';
+ const d=modal('Wybierz plik'),input=el('input',null,d,'query');input.type='search';input.placeholder='Szukaj nazwy lub ścieżki';input.setAttribute('aria-label',input.placeholder);
  const list=el('div',null,d);function filter(){list.replaceChildren();let shown=0;
  for(const f of state.files){if(!f.path.toLocaleLowerCase().includes(input.value.toLocaleLowerCase()))continue;if(++shown>75)break;
  const b=button(list,base(f.path),()=>{by('dialog').close();return choose(f)},'filepick');el('small',f.path,b)}
