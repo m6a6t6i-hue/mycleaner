@@ -73,7 +73,10 @@ public final class PreviewActivity extends Activity {
     void play(){
         player=new VideoView(this);body.addView(player,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));MediaController controller=new MediaController(this);
         controller.setAnchorView(player);player.setMediaController(controller);player.setOnErrorListener((mp,a,b)->{error(new IOException("Nieobsługiwany kodek lub uszkodzony plik."));return true;});
-        player.setOnPreparedListener(mp->{info.setText("Odtwarzacz");reviewed.setEnabled(true);player.seekTo(1);controller.show(0);});player.setVideoPath(file.getPath());player.requestFocus();
+        Button playback=new Button(this);playback.setText("Odtwórz");playback.setEnabled(false);tools.addView(playback);
+        playback.setOnClickListener(v->{controller.hide();if(player.isPlaying()){player.pause();playback.setText("Odtwórz");}else{player.start();playback.setText("Pauza");}});
+        player.setOnCompletionListener(mp->{controller.hide();info.setText("Koniec nagrania");playback.setText("Odtwórz");});
+        player.setOnPreparedListener(mp->{info.setText("Odtwarzacz");reviewed.setEnabled(true);playback.setEnabled(true);player.seekTo(1);});player.setVideoPath(file.getPath());player.requestFocus();
     }
     void error(Exception e){ui(()->{reviewed.setEnabled(false);info.setText(e.getMessage()==null?"Nie udało się otworzyć podglądu.":e.getMessage());});}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putInt("page",current);}
