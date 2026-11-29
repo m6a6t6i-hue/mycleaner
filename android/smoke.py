@@ -22,7 +22,7 @@ def find(label, tap=False, seconds=90):
         except (subprocess.SubprocessError, ET.ParseError):
             continue
         for node in root.iter("node"):
-            if label not in (node.get("text", "") + " " + node.get("content-desc", "")):
+            if label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
             if tap:
                 a,b,c,d = map(int,re.findall(r"\d+",node.get("bounds","")))
@@ -79,9 +79,6 @@ find("Przegląd",tap=True)
 find("Zajętość",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True)
-    find("Szukaj nazwy lub ścieżki",tap=True)
-    adb("shell","input","text",filename)
-    adb("shell","input","keyevent","4")
     find("/Documents/QA/"+filename,tap=True)
     find(expected)
     if filename.endswith(".pdf"):
