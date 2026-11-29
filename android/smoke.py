@@ -26,6 +26,8 @@ def find(label, tap=False, seconds=90):
                 continue
             if tap:
                 a,b,c,d = map(int,re.findall(r"\d+",node.get("bounds","")))
+                if c <= a or d <= b:
+                    continue
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
             return
         time.sleep(.3)
@@ -79,6 +81,8 @@ find("Przegląd",tap=True)
 find("Zajętość",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True)
+    # The search field receives focus as soon as the picker opens.
+    adb("shell","input","text",filename)
     find("/Documents/QA/"+filename,tap=True)
     find(expected)
     if filename.endswith(".pdf"):
