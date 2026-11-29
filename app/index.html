@@ -16,7 +16,27 @@ function button(parent,label,handler,cls){const e=el('button',label,parent,cls);
 const fmt=n=>new Intl.NumberFormat('pl',{style:'unit',unit:n>=1048576?'megabyte':'kilobyte',maximumFractionDigits:1}).format(n/(n>=1048576?1048576:1024));
 const base=p=>p.split(/[\\/]/).pop(),tabs=['Przegląd','Wersje','Kopie','Zajętość','Kwarantanna'];
 const group=(list,key)=>{let out=new Map;for(const f of list){const k=key(f);if(k!=null){if(!out.has(k))out.set(k,[]);out.get(k).push(f)}}return [...out.values()]};
-function version(path){const plain=base(path);const label=plain.match(/^(.+?)[ _.-]+(final(?:na)?\d*|draft\d*|kopia|ostateczna|wersja[ _.-]*\d+)(\.[^.]+)$/i);if(label)return {key:(label[1]+label[3]).toLowerCase(),num:''};let m=base(path).match(/^(.+?)[ _.-]+v?(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?(\.[^.]+)$/i);return m?{key:(m[1]+(m[3]||'')+m[4]).toLowerCase(),num:m[2]}:null}
+const versionFormats=new Set('doc docx odt rtf pdf txt md xls xlsx ods csv ppt pptx odp zip 7z tar gz apk aab exe msi cs js ts py java kt cpp h json xml yaml yml'.split(' '));
+const packages=new Set('zip 7z tar gz apk aab exe msi'.split(' '));
+function version(path){
+ const name=base(path),dot=name.lastIndexOf('.');
+ if(dot<1)return null;
+ const ext=name.slice(dot+1).toLowerCase(),stem=name.slice(0,dot);
+ if(!versionFormats.has(ext))return null;
+ const explicit=stem.match(/^(.+?)[ _.-]+(?:v|ver|version|wersja|rev)[ _.-]*(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?$/i);
+ const release=packages.has(ext)&&stem.match(/^(.+?)[ _.-]+(\d{1,2}(?:\.\d{1,3}){1,3})([ _.-](?:source|src|sources|zrodla|źródła))?$/i);
+ const numeric=explicit||release;
+ if(numeric)return {key:(numeric[1]+(numeric[3]||'')+'.'+ext).toLowerCase(),num:numeric[2],mark:'v'+numeric[2]};
+ const draft=stem.match(/^(.+?)[ _.-]+(final(?:na)?\d*|draft\d*|ostateczna)$/i);
+ return draft?{key:(draft[1]+'.'+ext).toLowerCase(),num:'',mark:draft[2].toLowerCase()}:null;
+}
+function versionFamilies(files){
+ const records=files.map(f=>({f,parsed:version(f.path)}));
+ const keys=new Set(records.filter(r=>r.parsed).map(r=>r.parsed.key));
+ return group(records,r=>{const k=r.parsed?.key||base(r.f.path).toLowerCase();return keys.has(k)?k:null})
+  .filter(rows=>new Set(rows.map(r=>r.parsed?.mark||'original')).size>1)
+  .map(rows=>rows.map(r=>r.f));
+}
 function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
 const scanLabel=()=>android?'Skanuj całą pamięć':state?'Wybierz folder ponownie':'Wybierz folder do analizy';
 function duration(s){s=Math.ceil(s);if(s<60)return s+' s';if(s<3600)return Math.floor(s/60)+' min '+s%60+' s';return Math.floor(s/3600)+' godz. '+Math.floor(s%3600/60)+' min'}
@@ -51,7 +71,7 @@ async function scan(){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
- const keys=new Set(s.files.map(f=>version(f.path)?.key).filter(Boolean));families=group(s.files,f=>version(f.path)?.key||(keys.has(base(f.path).toLowerCase())?base(f.path).toLowerCase():null)).filter(g=>g.length>1);
+ families=versionFamilies(s.files);
  }finally{clearInterval(scanTimer);locked=false;render()}
 }
 function nav(){by('nav').replaceChildren();for(const t of (android?tabs.slice(0,3):tabs))button(by('nav'),t,()=>{phoneGroup=null;tab=t;render()},(t===tab||(android&&tab==='Zajętość'&&t==='Przegląd'))?'sel':'')}
