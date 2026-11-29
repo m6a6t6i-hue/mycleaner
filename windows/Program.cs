@@ -140,6 +140,7 @@ class Files
         keep.Position=0;if(Convert.ToHexString(SHA256.HashData(keep))!=e.hash)throw new IOException("Kopia została zmieniona.");
         Native.DeleteChecked(source);return true;
     }
+    public string ForPreview(string id,bool quarantined)=>quarantined?FindEntry(id).file:PathOf(id);
     public object Restore(string id) { var (p,e)=FindEntry(id);File.Move(p,Path.Combine(root,e.name),false);return true; }
 }
 class Window:Form
@@ -165,6 +166,7 @@ class Window:Form
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
                 if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
+                else if(op=="view"){using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
               }catch(Exception ex){Reply(n,null,ex.Message);}finally{busy=false;}
@@ -172,7 +174,7 @@ class Window:Form
             if(smoke)view.CoreWebView2.NavigationCompleted+=async (_,e)=>{
                 if(!e.IsSuccess)return;
                 var ok=await view.ExecuteScriptAsync("document.querySelector('#title')?.textContent === 'Przegląd' && document.querySelector('#body button')?.textContent === 'Wybierz folder do analizy'");
-                Result=ok=="true"?0:5;Close();
+                Result=ok=="true"&&PreviewWindow.CheckImage(this)?0:5;Close();
             };
             using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
           }catch(Exception ex){if(!smoke)MessageBox.Show(ex.Message,"Myleaner");Close();}

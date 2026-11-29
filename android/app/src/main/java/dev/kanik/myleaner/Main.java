@@ -39,6 +39,7 @@ public final class Main extends Activity {
                 if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
                 worker.execute(()->{try{
                     switch(op){
+                        case "view": { File selected=file(a,0);runOnUiThread(()->{startActivity(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()));reply(n,true,null);});break; }
                         case "zip":
                             try(InputStream x=open(file(a,0));InputStream y=open(file(a,1))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
                         case "equal": reply(n,equal(file(a,0),file(a,1)),null);break;
