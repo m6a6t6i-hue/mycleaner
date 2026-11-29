@@ -34,8 +34,10 @@ function jump(t){tab=t;render()}
 async function compare(a,b){
  const d=modal('Porównaj pliki');el('p',a.path+' ↔ '+b.path,d);const same=await rpc('equal',a.id,b.id);
  el('strong',same?'Identyczna zawartość':'Różna zawartość',d);
- const panels=el('div',null,d,'cols');for(const f of [a,b]){const panel=card(panels);el('b',f.path,panel);el('p',fmt(f.size)+' · '+new Date(f.time).toLocaleString('pl'),panel);
- if(/\.(txt|md|json|csv|xml|cs|js|html|ini|yaml|yml|py)$/i.test(f.path)){try{el('pre',await rpc('preview',f.id),panel);if(f.size>32768)el('small','Podgląd pierwszych 32 KiB',panel)}catch{el('small','Podgląd tekstu niedostępny',panel)}}}
+ const previews=[];const panels=el('div',null,d,'cols');for(const f of [a,b]){const panel=card(panels);el('b',f.path,panel);el('p',fmt(f.size)+' · '+new Date(f.time).toLocaleString('pl'),panel);
+ if(/\.(docx|txt|md|json|csv|xml|cs|js|html|ini|yaml|yml|py)$/i.test(f.path)){try{const docx=/\.docx$/i.test(f.path);const content=await rpc(android&&docx?'document':'preview',f.id);previews.push(content);el('pre',content.slice(0,32768),panel);if(docx)el('small','Tekst główny dokumentu. Formatowanie, podpisy i komentarze poza podglądem.',panel);if((!docx&&f.size>32768)||content.length>32768)el('small','Podgląd pierwszych 32 KiB',panel)}catch{el('small','Podgląd tekstu niedostępny',panel)}}}
+ if(!same&&previews.length===2){const left=previews[0].split(/\r?\n/),right=previews[1].split(/\r?\n/);let i=0;while(i<left.length&&i<right.length&&left[i]===right[i])i++;
+ if(i===left.length&&i===right.length)el('p','Tekst w podglądzie zgodny · pliki różne',d,'warn');else{const c=card(d);el('b','Pierwsza różnica w tekście · wiersz '+(i+1),c);el('p','A: '+(left[i]??'∅'),c);el('p','B: '+(right[i]??'∅'),c)}}
  if(!same&&/\.zip$/i.test(a.path)&&/\.zip$/i.test(b.path)){
  el('p','A: '+a.path+' · B: '+b.path,d);
  const rows=await rpc('zip',a.id,b.id);const diff=rows.filter(r=>r.status!=='Bez zmian');

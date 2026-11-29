@@ -16,6 +16,26 @@ final class Archives {
         try(OutputStream out=new FileOutputStream(f)){byte[] b=new byte[65536];long total=0;int n;while((n=in.read(b))!=-1){total+=n;if(total>(512L<<20))throw new IOException("Archiwum przekracza 512 MiB.");out.write(b,0,n);}return f;}
         catch(IOException e){f.delete();throw e;}
     }
+    static String document(File cache,InputStream src)throws Exception {
+        File local=temp(cache,src);
+        try(ZipFile zip=new ZipFile(local)){
+            ZipEntry entry=zip.getEntry("word/document.xml");
+            if(entry==null||entry.getSize()<0||entry.getSize()>8*1024*1024)throw new IOException("Limit podglądu dokumentu.");
+            StringBuilder out=new StringBuilder();
+            try(InputStream in=zip.getInputStream(entry)){
+                org.xmlpull.v1.XmlPullParser parser=android.util.Xml.newPullParser();
+                parser.setFeature(org.xmlpull.v1.XmlPullParser.FEATURE_PROCESS_NAMESPACES,true);
+                parser.setInput(in,null);boolean body=false,inText=false;
+                for(int event=parser.getEventType();event!=org.xmlpull.v1.XmlPullParser.END_DOCUMENT;event=parser.nextToken()){
+                    if(event==org.xmlpull.v1.XmlPullParser.DOCDECL)throw new IOException();
+                    if(event==org.xmlpull.v1.XmlPullParser.START_TAG){if("body".equals(parser.getName()))body=true;if("t".equals(parser.getName()))inText=true;}
+                    if(event==org.xmlpull.v1.XmlPullParser.TEXT && body && inText)out.append(parser.getText());
+                    if(event==org.xmlpull.v1.XmlPullParser.END_TAG){if("p".equals(parser.getName())&&body)out.append('\n');if("t".equals(parser.getName()))inText=false;if("body".equals(parser.getName()))body=false;}
+                    if(out.length()>8*1024*1024)throw new IOException();
+                }
+            }return out.toString().trim();
+        }finally{local.delete();}
+    }
     static JSONArray diff(File cache,InputStream a,InputStream b)throws Exception{
         File left=temp(cache,a);try{File right=temp(cache,b);
         try(ZipFile x=new ZipFile(left);ZipFile y=new ZipFile(right)){

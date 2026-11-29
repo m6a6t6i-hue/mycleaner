@@ -27,8 +27,8 @@ static class Program
             }finally{temp.Delete(true);}
         }
         ApplicationConfiguration.Initialize();
-        Application.Run(new Window());
-        return 0;
+        using var window=new Window(args.Contains("--ui-test"));Application.Run(window);
+        return window.Result;
     }
 }
 record Item(string id,string path,long size,long time,string hash,bool eligible);
@@ -82,7 +82,8 @@ class Files
     string PathOf(string id)=>Path.Combine(root,items[id].path);
     public object ZipDiff(string a,string b)=>Archives.Diff(PathOf(a),PathOf(b));
     public string Preview(string id) {
-        var p=PathOf(id);using var f=Open(p); byte[] buf=new byte[Math.Min(f.Length,32768)]; f.ReadExactly(buf);
+        var p=PathOf(id);if(Path.GetExtension(p).Equals(".docx",StringComparison.OrdinalIgnoreCase))return Archives.DocumentText(p);
+        using var f=Open(p); byte[] buf=new byte[Math.Min(f.Length,32768)]; f.ReadExactly(buf);
         return new System.Text.UTF8Encoding(false,true).GetString(buf);
     }
     string Vault=>Path.Combine(root,".myleaner-quarantine");
@@ -136,7 +137,12 @@ class Files
 class Window:Form
 {
     readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();bool busy;
-    public Window(){
+    public int Result {get;private set;}
+    public Window(bool smoke){
+        if(smoke)Result=4;
+        var timeout=new System.Windows.Forms.Timer{Interval=60000};
+        if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
+        FormClosed+=(_,_)=>timeout.Dispose();
         Text="Myleaner"; Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
@@ -155,8 +161,13 @@ class Window:Form
                 Reply(n,result,null);
               }catch(Exception ex){Reply(n,null,ex.Message);}finally{busy=false;}
             };
+            if(smoke)view.CoreWebView2.NavigationCompleted+=async (_,e)=>{
+                if(!e.IsSuccess)return;
+                var ok=await view.ExecuteScriptAsync("document.querySelector('#title')?.textContent === 'Przegląd' && document.querySelector('#body button')?.textContent === 'Wybierz folder do analizy'");
+                Result=ok=="true"?0:5;Close();
+            };
             using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
-          }catch(Exception ex){MessageBox.Show(ex.Message,"Myleaner");Close();}
+          }catch(Exception ex){if(!smoke)MessageBox.Show(ex.Message,"Myleaner");Close();}
         };
     }
     void Reply(int n,object? value,string? error)=>view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{n,value,error}));

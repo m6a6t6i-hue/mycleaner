@@ -39,6 +39,7 @@ public final class Main extends Activity {
                         case "zip":
                             try(InputStream x=open(files.get(a.getString(0)));InputStream y=open(files.get(a.getString(1)))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
                         case "equal": reply(n,equal(files.get(a.getString(0)),files.get(a.getString(1))),null);break;
+                        case "document":try(InputStream in=open(files.get(a.getString(0)))){reply(n,Archives.document(getCacheDir(),in),null);}break;
                         case "preview":
                             try(InputStream in=open(files.get(a.getString(0)))) {
                                 byte[] data=new byte[32768];int count=fill(in,data);

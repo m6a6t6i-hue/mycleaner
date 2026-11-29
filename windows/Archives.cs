@@ -17,6 +17,20 @@ static class Archives
         }
         return rows;
     }
+    public static string DocumentText(string file) {
+        using var zip=ZipFile.OpenRead(file);
+        var entry=zip.GetEntry("word/document.xml")??throw new IOException("Brak treści dokumentu.");
+        if(entry.Length>8*1024*1024)throw new IOException("Dokument przekracza limit podglądu.");
+        using var src=entry.Open();
+        using var reader=System.Xml.XmlReader.Create(src,new System.Xml.XmlReaderSettings{
+            DtdProcessing=System.Xml.DtdProcessing.Prohibit, XmlResolver=null,MaxCharactersInDocument=8*1024*1024
+        });
+        var doc=System.Xml.Linq.XDocument.Load(reader);
+        var body=doc.Root?.Elements().FirstOrDefault(n=>n.Name.LocalName=="body")??throw new IOException("Brak treści dokumentu.");
+        var lines=body.Descendants().Where(n=>n.Name.LocalName=="p").Select(p=>
+            string.Concat(p.Descendants().Where(n=>n.Name.LocalName=="t").Select(t=>t.Value)));
+        return string.Join("\n",lines).TrimEnd();
+    }
     static Dictionary<string,ZipArchiveEntry> Index(ZipArchive z) {
         if(z.Entries.Count>10000)throw new IOException("Archiwum przekracza limit 10 000 wpisów.");
         var map=new Dictionary<string,ZipArchiveEntry>();long total=0;
