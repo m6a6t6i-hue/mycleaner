@@ -16,8 +16,8 @@ jobs:
           dotnet-version: '8.0.x'
       - run: dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-contained true -o out
       - run: |
-          & "out/Myleaner.exe" --self-test
-          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $test = Start-Process -FilePath ".\out\Myleaner.exe" -ArgumentList '--self-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw "Self-test failed: $($test.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: Myleaner-Windows-x64
@@ -38,3 +38,20 @@ jobs:
         with:
           name: Myleaner-Android
           path: android/app/build/outputs/apk/debug/*.apk
+  release:
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: builds
+      - name: Publish private test release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
+          mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
+          sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe > SHA256SUMS.txt
+          gh release create "v0.1.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.1 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses a debug signature. Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt

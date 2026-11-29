@@ -4,7 +4,7 @@
 </style></head><body><header><span class="mark">M</span><b>Myleaner</b><small>Less clutter. Nothing lost.</small></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
 'use strict';
 const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
-let serial=0,waiting=new Map(),state=null,duplicates=[],families=[],chosen=new Map(),tab='Przegląd',locked=false;
+let decisions=new Map();let serial=0,waiting=new Map(),state=null,duplicates=[],families=[],chosen=new Map(),tab='Przegląd',locked=false;
 function receive(m){const p=waiting.get(m.n);if(!p)return;waiting.delete(m.n);m.error?p.reject(Error(m.error)):p.resolve(m.value)}
 window.receive=receive;if(!android)window.chrome.webview.addEventListener('message',e=>receive(e.data));
 function rpc(op,...args){const n=++serial;return new Promise((resolve,reject)=>{waiting.set(n,{resolve,reject});const m={n,op,args};if(android)MyleanerAndroid.send(JSON.stringify(m));else chrome.webview.postMessage(m)})}
@@ -13,18 +13,18 @@ function button(parent,label,handler,cls){const e=el('button',label,parent,cls);
 const fmt=n=>new Intl.NumberFormat('pl',{style:'unit',unit:n>=1048576?'megabyte':'kilobyte',maximumFractionDigits:1}).format(n/(n>=1048576?1048576:1024));
 const base=p=>p.split(/[\\/]/).pop(),tabs=['Przegląd','Wersje','Kopie','Zajętość','Kwarantanna'];
 const group=(list,key)=>{let out=new Map;for(const f of list){const k=key(f);if(k!=null){if(!out.has(k))out.set(k,[]);out.get(k).push(f)}}return [...out.values()]};
-function version(path){let m=base(path).match(/^(.+?)[ _.-]+v?(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?(\.[^.]+)$/i);return m?{key:(m[1]+(m[3]||'')+m[4]).toLowerCase(),num:m[2]}:null}
+function version(path){const plain=base(path);const label=plain.match(/^(.+?)[ _.-]+(final(?:na)?\d*|draft\d*|kopia|ostateczna|wersja[ _.-]*\d+)(\.[^.]+)$/i);if(label)return {key:(label[1]+label[3]).toLowerCase(),num:''};let m=base(path).match(/^(.+?)[ _.-]+v?(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?(\.[^.]+)$/i);return m?{key:(m[1]+(m[3]||'')+m[4]).toLowerCase(),num:m[2]}:null}
 function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
 async function scan(){
  locked=true;by('msg').textContent='';by('status').textContent='Odczytywanie plików…';
  try{
  const s=await rpc('scan');if(!s)return;
- state=s;duplicates=[];families=[];chosen.clear();
+ state=s;decisions.clear();duplicates=[];families=[];chosen.clear();
  for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
- families=group(s.files,f=>version(f.path)?.key).filter(g=>g.length>1);
+ const keys=new Set(s.files.map(f=>version(f.path)?.key).filter(Boolean));families=group(s.files,f=>version(f.path)?.key||(keys.has(base(f.path).toLowerCase())?base(f.path).toLowerCase():null)).filter(g=>g.length>1);
  }finally{locked=false;render()}
 }
 function nav(){by('nav').replaceChildren();for(const t of tabs)button(by('nav'),t,()=>{tab=t;render()},t===tab?'sel':'')}
@@ -36,6 +36,12 @@ async function compare(a,b){
  el('strong',same?'Identyczna zawartość':'Różna zawartość',d);
  const panels=el('div',null,d,'cols');for(const f of [a,b]){const panel=card(panels);el('b',f.path,panel);el('p',fmt(f.size)+' · '+new Date(f.time).toLocaleString('pl'),panel);
  if(/\.(txt|md|json|csv|xml|cs|js|html|ini|yaml|yml|py)$/i.test(f.path)){try{el('pre',await rpc('preview',f.id),panel);if(f.size>32768)el('small','Podgląd pierwszych 32 KiB',panel)}catch{el('small','Podgląd tekstu niedostępny',panel)}}}
+ if(!same&&/\.zip$/i.test(a.path)&&/\.zip$/i.test(b.path)){
+ el('p','A: '+a.path+' · B: '+b.path,d);
+ const rows=await rpc('zip',a.id,b.id);const diff=rows.filter(r=>r.status!=='Bez zmian');
+ el('strong','Różnice we wpisach: '+diff.length+' / '+rows.length,d);
+ for(const r of diff){const row=el('div',null,d,'row');el('span',r.path,row);el('small',r.status,row)}
+ }
  if(!same)el('p','Obie kopie pozostają na dysku.',d,'warn');
 }
 function copies(){
@@ -49,11 +55,21 @@ function plan(){const d=modal('Plan kwarantanny');const files=new Map(state.file
  button(by('actions'),'Potwierdzam · Przenieś do kwarantanny',async()=>{by('dialog').close();locked=true;try{for(const [id,k] of chosen){await rpc('move',id,k);chosen.delete(id);state.files=state.files.filter(f=>f.id!==id);duplicates=duplicates.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1);families=families.map(g=>g.filter(f=>f.id!==id)).filter(g=>g.length>1)}}finally{locked=false;render()}},'primary')
 }
 function versions(){
+ if(state.files.length>=2){const panel=card();el('b','Dowolne dwa pliki',panel);const box=el('div',null,panel,'buttons');
+ const picks=[0,1].map(idx=>{const select=el('select',null,box);for(const f of state.files){const opt=el('option',f.path,select);opt.value=f.id}select.selectedIndex=idx;return select});
+ button(box,'Porównaj',()=>compare(...picks.map(s=>state.files.find(f=>f.id===s.value))))}
+
  if(!families.length)el('p','Brak grup o wspólnej nazwie i numerze wersji.',by('body'));
- for(const g of families){const p=card();el('b',version(g[0].path).key,p);el('p',g.length+' pliki · grupa na podstawie nazw',p);
+ for(const g of families){const p=card();el('b',(g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path)),p);el('p',g.length+' pliki · grupa na podstawie nazw',p);
  const controls=el('div',null,p,'buttons');const select=v=>{const s=el('select',null,controls);for(const f of g){const o=el('option',f.path,s);o.value=f.id} s.value=v.id;return s};
  const a=select(g[0]),b=select(g[1]);button(controls,'Porównaj',()=>compare(g.find(f=>f.id===a.value),g.find(f=>f.id===b.value)));
- button(p,'Wskaż najwyższy numer wersji',()=>{const sorted=[...g].sort((x,y)=>version(y.path).num.localeCompare(version(x.path).num,'en',{numeric:true}));b.value=sorted[0].id;if(a.value===b.value)a.value=sorted[1].id;compare(g.find(f=>f.id===a.value),sorted[0]).catch(e=>by('msg').textContent=e.message)});
+ const numeric=g.every(f=>version(f.path)?.num),key=g[0].id;
+ const prefer=decisions.get(key);el('p',prefer?'Do zachowania: '+prefer.path:'Do zachowania: wszystkie wersje',p);
+ button(p,numeric?'Zachowaj najwyższy numer wersji':'Zachowaj ostatnio zmodyfikowaną',()=>{
+ const cmp=(x,y)=>numeric?version(y.path).num.localeCompare(version(x.path).num,'en',{numeric:true}):y.time-x.time;
+ const sorted=[...g].sort(cmp);if(cmp(sorted[0],sorted[1])===0){const d=modal('Kilka wersji ma tę samą kolejność');for(const f of sorted)button(d,'Wskaż '+f.path,()=>{decisions.set(key,f);by('dialog').close();render()});return;}
+ decisions.set(key,sorted[0]);render()});
+ if(prefer){const warning=button(p,'Sprawdź pozostałe wersje ('+(g.length-1)+')',()=>{const d=modal('Wersje wymagające sprawdzenia');for(const f of g.filter(x=>x.id!==prefer.id)){button(d,'Porównaj '+f.path,()=>compare(f,prefer));}el('p','Preferencja dotyczy tego skanu. Pozostałe wersje pozostają na dysku.',d)},'warn');button(p,'Zachowaj wszystkie',()=>{decisions.delete(key);render()})}
  }}
 async function render(){
  nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:'Lokalna analiza plików i ich wersji';
@@ -63,7 +79,7 @@ async function render(){
  if(tab==='Kopie')copies();
  if(tab==='Wersje')versions();
  if(tab==='Zajętość'){const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');el('span',f.path,r);el('small',fmt(f.size),r);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}
- if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()})}}catch(e){el('p',e.message,p)}}
+ if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()})})}}catch(e){el('p',e.message,p)}}
 }
 render();
 </script></body></html>

@@ -22,6 +22,11 @@ static class Native
         if(handle.IsInvalid){handle.Dispose();throw new IOException("Plik jest zajęty lub chroniony.");}
         return new FileStream(handle,FileAccess.Read);
     }
+    public static void DeleteChecked(FileStream f) {
+        var p=Marshal.AllocHGlobal(4);
+        try{Marshal.WriteInt32(p,1);if(!SetFileInformationByHandle(f.SafeFileHandle,4,p,4))throw new IOException("Nie można usunąć pliku.");}
+        finally{Marshal.FreeHGlobal(p);}
+    }
     public static void Rename(FileStream stream,string dest) {
         byte[] name=System.Text.Encoding.Unicode.GetBytes(dest);int lenOffset=IntPtr.Size*2;int nameOffset=lenOffset+4;int size=nameOffset+name.Length+8;
         var p=Marshal.AllocHGlobal(size);

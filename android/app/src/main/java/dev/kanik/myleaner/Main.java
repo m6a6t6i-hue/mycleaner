@@ -36,6 +36,8 @@ public final class Main extends Activity {
                 if("scan".equals(op)){runOnUiThread(()->{if(pending>=0){reply(n,null,"Operacja w toku.");return;}pending=n;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),91);});return;}
                 worker.execute(()->{try{
                     switch(op){
+                        case "zip":
+                            try(InputStream x=open(files.get(a.getString(0)));InputStream y=open(files.get(a.getString(1)))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
                         case "equal": reply(n,equal(files.get(a.getString(0)),files.get(a.getString(1))),null);break;
                         case "preview":
                             try(InputStream in=open(files.get(a.getString(0)))) {

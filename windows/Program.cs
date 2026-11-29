@@ -14,7 +14,17 @@ static class Program
             using var c = new MemoryStream(new byte[]{1,2,4});
             if (!Files.Equal(a,b)) return 1;
             a.Position=0;
-            return Files.Equal(a,c) ? 1 : 0;
+            if(Files.Equal(a,c))return 1;
+            var temp=Directory.CreateTempSubdirectory("Myleaner-test");
+            try {
+                string p=Path.Combine(temp.FullName,"source.txt"),q=Path.Combine(temp.FullName,"moved.txt");
+                File.WriteAllText(p,"fixture");
+                Native.CheckStreams(p);
+                using(var stream=Native.OpenForMove(p))Native.Rename(stream,q);
+                if(File.Exists(p)||File.ReadAllText(q)!="fixture")return 2;
+                using(var stream=Native.OpenForMove(q))Native.DeleteChecked(stream);
+                return File.Exists(q)?3:0;
+            }finally{temp.Delete(true);}
         }
         ApplicationConfiguration.Initialize();
         Application.Run(new Window());
@@ -52,6 +62,7 @@ class Files
             var dir=dirs.Pop();
             try {
                 if(Unsafe(dir)) {skipped++;continue;}
+                if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {skipped++;continue;}
                 foreach(string p in Directory.GetFileSystemEntries(dir)) try {
                     if(!Plain(p)){skipped++;continue;}
                     if(Directory.Exists(p)){dirs.Push(p);continue;}
@@ -69,6 +80,7 @@ class Files
         using var x=Open(PathOf(a));using var y=Open(PathOf(b));return Equal(x,y);
     }
     string PathOf(string id)=>Path.Combine(root,items[id].path);
+    public object ZipDiff(string a,string b)=>Archives.Diff(PathOf(a),PathOf(b));
     public string Preview(string id) {
         var p=PathOf(id);using var f=Open(p); byte[] buf=new byte[Math.Min(f.Length,32768)]; f.ReadExactly(buf);
         return new System.Text.UTF8Encoding(false,true).GetString(buf);
@@ -110,6 +122,15 @@ class Files
         foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(root,e.name),size=new FileInfo(p).Length});}catch(IOException){} 
         return rows;
     }
+    public object Purge(string id) {
+        var (p,e)=FindEntry(id);var k=Path.Combine(root,e.keeper);
+        if(!NumberedCopyOf(e.name,k)||!Plain(k))throw new IOException("Brak potwierdzonej kopii.");
+        Native.CheckStreams(p);Native.CheckStreams(k);
+        using var keep=Open(k);using var source=Native.OpenForMove(p);
+        if(!Equal(source,keep))throw new IOException("Kopia została zmieniona.");
+        keep.Position=0;if(Convert.ToHexString(SHA256.HashData(keep))!=e.hash)throw new IOException("Kopia została zmieniona.");
+        Native.DeleteChecked(source);return true;
+    }
     public object Restore(string id) { var (p,e)=FindEntry(id);File.Move(p,Path.Combine(root,e.name),false);return true; }
 }
 class Window:Form
@@ -130,7 +151,7 @@ class Window:Form
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
                 if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
-                else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
+                else result=await Task.Run<object?>(()=>op switch{"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
               }catch(Exception ex){Reply(n,null,ex.Message);}finally{busy=false;}
             };
