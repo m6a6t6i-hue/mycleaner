@@ -46,7 +46,7 @@ async function scan(){
  if(android)progressPanel();
  try{
  const s=await rpc('scan');if(!s)return;
- const phoneCopies=android?await loadPhoneScan(s):[];phoneGroup=null;state=s;decisions.clear();duplicates=phoneCopies;families=[];chosen.clear();
+ const phoneCopies=android?await loadPhoneScan(s):[];phoneGroup=null;state=s;viewed.clear();decisions.clear();duplicates=phoneCopies;families=[];chosen.clear();
  if(!android) for(const bucket of group(s.files,f=>f.size+'|'+f.hash).filter(g=>g.length>1)){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
@@ -56,8 +56,10 @@ async function scan(){
 }
 function nav(){by('nav').replaceChildren();for(const t of (android?tabs.slice(0,3):tabs))button(by('nav'),t,()=>{phoneGroup=null;tab=t;render()},(t===tab||(android&&tab==='Zajętość'&&t==='Przegląd'))?'sel':'')}
 function card(p=by('body')){return el('div',null,p,'card')}
+const viewed=new Set();
 function viewer(parent,f,vault=false,onReview){
- const b=button(parent,'Podgląd',async()=>{try{const seen=await rpc('view',f.id,vault?'vault':'scan');if(seen&&onReview)onReview()}catch(e){el('p',e.message,parent,'warn')}});
+ const key=(vault?'vault:':'scan:')+f.id;
+ const b=button(parent,viewed.has(key)?'Obejrzano':'Podgląd',async()=>{try{const seen=await rpc('view',f.id,vault?'vault':'scan');if(seen){viewed.add(key);b.textContent='Obejrzano';if(onReview)onReview()}}catch(e){el('p',e.message,parent,'warn')}});
  b.setAttribute('aria-label','Podgląd '+base(f.path));return b;
 }
 function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}

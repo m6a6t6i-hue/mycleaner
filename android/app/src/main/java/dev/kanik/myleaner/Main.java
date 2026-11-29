@@ -21,7 +21,7 @@ public final class Main extends Activity {
     private WebView web;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<DeviceScan.Item> files=Collections.emptyList();
-    private int pending=-1;
+    private int pending=-1, viewing=-1;
     public void onCreate(Bundle state){
         super.onCreate(state); web=new WebView(this);setContentView(web);
         web.getSettings().setJavaScriptEnabled(true);
@@ -39,7 +39,7 @@ public final class Main extends Activity {
                 if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
                 worker.execute(()->{try{
                     switch(op){
-                        case "view": { File selected=file(a,0);runOnUiThread(()->{startActivity(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()));reply(n,true,null);});break; }
+                        case "view": { File selected=file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
                         case "zip":
                             try(InputStream x=open(file(a,0));InputStream y=open(file(a,1))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
                         case "equal": reply(n,equal(file(a,0),file(a,1)),null);break;
@@ -77,7 +77,7 @@ public final class Main extends Activity {
             }else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},91);
         }catch(Exception ex){pending=-1;reply(n,null,"Nie można otworzyć ustawień dostępu do pamięci.");}
     }
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==91)afterPermission();}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==91)afterPermission();}
     private void afterPermission(){
         if(pending==-1)return;

@@ -17,6 +17,7 @@ public final class PreviewActivity extends Activity {
     private FrameLayout body;
     private TextView info;
     private File file;
+    private Button reviewed;
     private VideoView player;
     private PdfRenderer pdf;
     private ParcelFileDescriptor descriptor;
@@ -29,7 +30,7 @@ public final class PreviewActivity extends Activity {
         TextView title=new TextView(this);title.setText(file.getName());title.setTextSize(19);root.addView(title);
         info=new TextView(this);info.setText("Otwieranie…");root.addView(info);
         body=new FrameLayout(this);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        tools=new LinearLayout(this);root.addView(tools);button("Zamknij",()->finish());
+        tools=new LinearLayout(this);root.addView(tools);button("Zamknij",()->finish());reviewed=new Button(this);reviewed.setText("Obejrzano");reviewed.setEnabled(false);tools.addView(reviewed);reviewed.setOnClickListener(v->{setResult(RESULT_OK);finish();});
         String name=file.getName().toLowerCase(Locale.ROOT);
         if(name.matches(".*\\.(mp4|webm|mkv|mov|m4v|3gp|mp3|m4a|aac|ogg|wav|flac)")){play();return;}
         worker.execute(()->{try{
@@ -54,12 +55,12 @@ public final class PreviewActivity extends Activity {
                 if(file.length()>8388608)throw new IOException("Limit podglądu tekstu: 8 MiB.");
                 try(InputStream in=new FileInputStream(file)){byte[] b=new byte[(int)file.length()];new DataInputStream(in).readFully(b);text=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString();}label="Tekst";
             }else throw new IOException("Brak podglądu tego formatu.");
-            ui(()->{ScrollView scroll=new ScrollView(this);TextView t=new TextView(this);t.setTextIsSelectable(true);t.setText(text);scroll.addView(t);body.addView(scroll);info.setText(label);});
+            ui(()->{ScrollView scroll=new ScrollView(this);TextView t=new TextView(this);t.setTextIsSelectable(true);t.setText(text);scroll.addView(t);body.addView(scroll);info.setText(label);reviewed.setEnabled(true);});
         }catch(Exception e){error(e);}});
     }
     void ui(Runnable action){runOnUiThread(()->{if(!isFinishing()&&!closed)action.run();});}
     void button(String name,Runnable action){Button b=new Button(this);b.setText(name);tools.addView(b);b.setOnClickListener(v->action.run());}
-    void image(Bitmap bm,String label){body.removeAllViews();ImageView view=new ImageView(this);view.setContentDescription(label);view.setScaleType(ImageView.ScaleType.FIT_CENTER);view.setImageBitmap(bm);body.addView(view,new FrameLayout.LayoutParams(-1,-1));info.setText(label);}
+    void image(Bitmap bm,String label){body.removeAllViews();ImageView view=new ImageView(this);view.setContentDescription(label);view.setScaleType(ImageView.ScaleType.FIT_CENTER);view.setImageBitmap(bm);body.addView(view,new FrameLayout.LayoutParams(-1,-1));info.setText(label);reviewed.setEnabled(true);}
     void page(int index){
         if(index<0||index>=pages)return;current=index;
         int width=Math.max(900,Math.min(1800,getResources().getDisplayMetrics().widthPixels*2));
@@ -72,9 +73,9 @@ public final class PreviewActivity extends Activity {
     void play(){
         player=new VideoView(this);body.addView(player,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));MediaController controller=new MediaController(this);
         controller.setAnchorView(player);player.setMediaController(controller);player.setOnErrorListener((mp,a,b)->{error(new IOException("Nieobsługiwany kodek lub uszkodzony plik."));return true;});
-        player.setOnPreparedListener(mp->{info.setText("Odtwarzacz");player.seekTo(1);controller.show(0);});player.setVideoPath(file.getPath());player.requestFocus();
+        player.setOnPreparedListener(mp->{info.setText("Odtwarzacz");reviewed.setEnabled(true);player.seekTo(1);controller.show(0);});player.setVideoPath(file.getPath());player.requestFocus();
     }
-    void error(Exception e){ui(()->info.setText(e.getMessage()==null?"Nie udało się otworzyć podglądu.":e.getMessage()));}
+    void error(Exception e){ui(()->{reviewed.setEnabled(false);info.setText(e.getMessage()==null?"Nie udało się otworzyć podglądu.":e.getMessage());});}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putInt("page",current);}
     @Override protected void onPause(){if(player!=null&&player.isPlaying())player.pause();super.onPause();}
     @Override protected void onDestroy(){closed=true;if(player!=null)player.stopPlayback();worker.execute(()->{try{if(pdf!=null)pdf.close();if(descriptor!=null)descriptor.close();}catch(Exception ignored){}});worker.shutdown();super.onDestroy();}

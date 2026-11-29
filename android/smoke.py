@@ -87,5 +87,5 @@ for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrol
     if filename.endswith(".pdf"):
         find("›",tap=True)
         find("Strona 2 / 2")
-    find("Zamknij",tap=True)
+    find("Obejrzano",tap=True)
 print("Photo and document previews opened and returned to results.")
