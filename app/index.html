@@ -281,7 +281,10 @@ function phoneVersionDetail(g,host){
  workflow.keep=f;workflow.index++;by('dialog').close();render()})
  }),'primary');}
  else{el('h3','Zatwierdź decyzję',host);el('p','Jako główna: '+base(workflow.keep.path)+'. Pozostałe pliki również zostają.',host);button(host,'Zatwierdź wybór',()=>finish(workflow.keep),'primary')}
- if(y&&workflow.order[0].time>workflow.order[1].time)button(host,'Wybierz ostatnio zmodyfikowaną: '+labels[0],()=>{workflow.keep=workflow.order[0];workflow.index=g.length;render()},'review-alt');
+ if(y){const numeric=g.every(f=>version(f.path)?.num);
+ const rank=(a,b)=>numeric?version(b.path).num.localeCompare(version(a.path).num,'pl',{numeric:true}):b.time-a.time;
+ const sorted=[...g].sort(rank),unique=rank(sorted[0],sorted[1])!==0;
+ if(unique)button(host,(numeric?'Wybierz najwyższy numer: ':'Wybierz ostatnio zmodyfikowaną: ')+labels[workflow.order.indexOf(sorted[0])],()=>{workflow.keep=sorted[0];workflow.index=g.length;render()},'review-alt');}
  button(host,'Zachowaj wszystkie bez wyboru głównej',()=>finish(null),'review-alt');
  if(workflow.index>1)button(host,'Zacznij wybór od nowa',reset);
  }

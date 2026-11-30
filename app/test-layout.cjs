@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\\nWspólny koniec':[]}),1);
+    const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -36,7 +36,11 @@ const {chromium}=require('playwright-core');
   }else{await page.evaluate(()=>window.goBack());await page.locator('.group-link').first().waitFor();}
   await page.locator('aside button').filter({hasText:'Wersje'}).click();if(mobile)await page.locator('.group-link').first().click();
   await page.getByRole('button',{name:/Sprawdź różnice/}).click();
-  await page.getByText('Zmiana 1 z 1').waitFor();
+  await page.getByText('Zmiana 1 z 2').waitFor();
+  await page.getByRole('button',{name:'Następna zmiana ›'}).click();
+  await page.getByText('Zmiana 2 z 2').waitFor();
+  assert.equal(await page.getByRole('dialog').getByText('Wspólny początek',{exact:true}).count(),0);
+  await page.screenshot({path:'screens/'+name+'-zmiany.png'});
   await page.getByRole('dialog').getByRole('button',{name:/Wybieram /}).first().click();
   await page.getByRole('button',{name:'Zatwierdź wybór'}).click();
   await page.getByText(/Wersja główna:/).waitFor();
