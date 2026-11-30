@@ -98,6 +98,8 @@ find("scan-proof-B.bin")
 print("One scan found byte-identical files in Documents and Download.")
 
 find("Przegląd",tap=True)
+# Scroll the results area to the last tile on short portrait displays.
+adb("shell","input","swipe","530","1100","530","520","350")
 find("Zajętość",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True)
