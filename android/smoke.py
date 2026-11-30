@@ -25,6 +25,9 @@ def find(label, tap=False, seconds=90):
             if label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
             if tap:
+                # WebView also exposes container nodes with the text of every descendant.
+                if node.get("clickable") != "true" or node.get("class") != "android.widget.Button":
+                    continue
                 a,b,c,d = map(int,re.findall(r"\d+",node.get("bounds","")))
                 if c <= a or d <= b:
                     continue
