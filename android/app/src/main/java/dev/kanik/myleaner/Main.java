@@ -54,6 +54,8 @@ public final class Main extends Activity {
                             for(int i=from;i<files.size()&&i<from+256;i++)page.put(files.get(i).json(i));
                             reply(n,page,null);break;
                         }
+                        case "capacity":{File disk=Environment.getExternalStorageDirectory();
+                            reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
@@ -121,5 +123,6 @@ public final class Main extends Activity {
             runOnUiThread(()->web.evaluateJavascript("window.receive(JSON.parse("+JSONObject.quote(payload)+"))",null));
         }catch(Exception ignored){}
     }
+    @Override public void onBackPressed(){web.evaluateJavascript("window.goBack ? window.goBack() : false",result->{if(!"true".equals(result))super.onBackPressed();});}
     @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
 }

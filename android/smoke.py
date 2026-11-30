@@ -88,6 +88,11 @@ else:
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
 find("Identyczne kopie",tap=True)
+# Open the group before reviewing its locations.
+try:
+    find("scan-proof-A.bin",tap=True,seconds=5)
+except RuntimeError:
+    find("scan-proof-B.bin",tap=True)
 find("scan-proof-A.bin")
 find("scan-proof-B.bin")
 print("One scan found byte-identical files in Documents and Download.")

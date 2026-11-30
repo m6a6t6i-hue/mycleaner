@@ -7,6 +7,16 @@ on:
 permissions:
   contents: read
 jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --prefix "$RUNNER_TEMP/ui" playwright-core@1.56.1
+      - run: NODE_PATH="$RUNNER_TEMP/ui/node_modules" node app/test-layout.cjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Myleaner-UI
+          path: screens/*.png
   windows:
     runs-on: windows-2022
     steps:
@@ -60,7 +70,7 @@ jobs:
           name: Myleaner-Android
           path: android/app/build/outputs/apk/debug/*.apk
   release:
-    needs: [windows, android]
+    needs: [windows, android, layout]
     runs-on: ubuntu-latest
     permissions:
       contents: write
