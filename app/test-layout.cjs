@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='view'?true:[]}),1);
+    const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -18,7 +18,7 @@ const {chromium}=require('playwright-core');
   await page.getByText('91 GB',{exact:true}).waitFor();
   await page.evaluate(()=>{
     const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible});
-    const a=file('a','Umowa.pdf',3400000),b=file('b','Umowa (1).pdf',3400000,true),c=file('c','Mytify_0.7_source.zip',91000000),d=file('d','Mytify_1.0_source.zip',124000000);
+    const a=file('a','Umowa.pdf',3400000),b=file('b','Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByText('91 GB',{exact:true}).waitFor();
@@ -35,7 +35,12 @@ const {chromium}=require('playwright-core');
     await page.getByRole('button',{name:'Zamknij',exact:true}).click();
   }else{await page.evaluate(()=>window.goBack());await page.locator('.group-link').first().waitFor();}
   await page.locator('aside button').filter({hasText:'Wersje'}).click();if(mobile)await page.locator('.group-link').first().click();
-  await page.locator('.pair select').first().waitFor();assert.equal(await page.locator('.pair select').count(),2);
+  await page.getByRole('button',{name:/Sprawdź różnice/}).click();
+  await page.getByText('Zmiana 1 z 1').waitFor();
+  await page.getByRole('dialog').getByRole('button',{name:/Wybieram /}).first().click();
+  await page.getByRole('button',{name:'Zatwierdź wybór'}).click();
+  await page.getByText(/Wersja główna:/).waitFor();
+  await page.screenshot({path:'screens/'+name+'-decyzja.png'});
   assert.deepEqual(errors,[]);
   await page.close();
  }
