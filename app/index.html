@@ -18,26 +18,62 @@ const base=p=>p.split(/[\\/]/).pop(),tabs=['Przegląd','Wersje','Kopie','Zajęto
 const group=(list,key)=>{let out=new Map;for(const f of list){const k=key(f);if(k!=null){if(!out.has(k))out.set(k,[]);out.get(k).push(f)}}return [...out.values()]};
 const versionFormats=new Set('doc docx odt rtf pdf txt md xls xlsx ods csv ppt pptx odp zip 7z tar gz apk aab exe msi cs js ts py java kt cpp h json xml yaml yml'.split(' '));
 const packages=new Set('zip 7z tar gz apk aab exe msi'.split(' '));
+
+const words={
+ version:'v|ver|vers|version|wersja|wer|wersji|rev|revision|revisión|versión|versão|versie|versione|verze|verzia|wers|версия|версія|редакция|редакція|نسخة|إصدار|版本|版|バージョン|버전',
+ rc:'rc|release candidate|kandydat do wydania|version candidate|candidato a lanzamiento|candidato a lançamento|релиз кандидат|кандидат на випуск|候选版|候選版|リリース候補|출시 후보',
+ final:'final|finalna|finalny|finałowa|końcowa|ostateczna|ostateczny|finale|finalizada|definitiva|definitivo|définitive|endfassung|endgültig|definitief|konečná|финальная|финал|окончательная|фінальна|остаточна|نهائي|نهائية|正式版|最终版|最終版|確定版|최종본|최종',
+ draft:'draft|robocza|roboczy|szkic|brouillon|entwurf|bozza|borrador|rascunho|conceptversie|návrh|черновик|чернетка|مسودة|草稿|初稿|下書き|초안',
+ beta:'beta|bêta|бета|ベータ|베타|测试版|測試版',
+ alpha:'alpha|alfa|альфа|アルファ|알파'
+};
+function fold(v){return v.normalize('NFKC').toLowerCase().normalize('NFD').replace(/\p{M}+/gu,'').replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))}
+function aliases(v){return [...new Set(v.split('|').map(fold))].sort((a,b)=>b.length-a.length).map(x=>x.replace(/ /g,'[ _.-]+')).join('|')}
+const boundary='(?:[ _.-]+|(?=[\\u3000-\\u9fff\\uac00-\\ud7af]))';
+const marker=new RegExp(boundary+'(?:'+aliases(words.version)+')\\.?[ _.-]*(\\d+(?:\\.\\d+)*)$','u');
+const stages=Object.entries(words).filter(([k])=>k!=='version').map(([stage,v])=>[stage,new RegExp(boundary+'(?:(?:'+aliases(words.version)+')[ _.-]+)?(?:'+aliases(v)+')(?:[ _.-]*(\\d{1,3}))?$','u')]);
+const copyWords=aliases('copy|kopia|kopie|copie|copia|cópia|kopie van|kopie von|kopia dokumentu|copia di|copia de|cópia de|copie de|copy of|kopia pliku|копия|копія|نسخة من|副本|コピー|복사본');
+const copyTail=new RegExp('[ _.-]+(?:'+copyWords+')(?:[ _.-]*(?:\\(\\d{1,3}\\)|\\d{1,3}))?$','u');
+const copyFront=new RegExp('^(?:'+copyWords+')[ _.-]+','u');
+function namedFile(path){
+ const original=base(path).normalize('NFKC'),m=original.match(/^(.+?)(\.(?:tar\.(?:gz|xz|bz2)|[^.]+))$/i);
+ if(!m)return {stem:original,ext:'',key:original.toLowerCase(),copy:false};
+ let stem=m[1],before;const ext=m[2].slice(1).toLowerCase();
+ do{before=stem;const folded=fold(stem);
+ const match=folded.match(copyTail)||folded.match(copyFront);
+ if(match&&folded.length===stem.length){stem=(match.index===0?stem.slice(match[0].length):stem.slice(0,match.index)).trim();}
+ else stem=stem.replace(/[ ]*\([1-9][0-9]{0,2}\)$/,'').trimEnd();
+ }while(stem&&stem!==before);
+ if(!stem)stem=m[1];
+ return {stem,ext,key:(stem+'.'+ext).toLowerCase(),copy:stem!==m[1]};
+}
 function version(path){
- const name=base(path),dot=name.lastIndexOf('.');
- if(dot<1)return null;
- const ext=name.slice(dot+1).toLowerCase(),stem=name.slice(0,dot);
- if(!versionFormats.has(ext))return null;
- const explicit=stem.match(/^(.+?)[ _.-]+(?:v|ver|version|wersja|rev)[ _.-]*(\d+(?:\.\d+)*)([ _.-](?:source|src|sources|zrodla|źródła))?$/i);
- const release=packages.has(ext)&&stem.match(/^(.+?)[ _.-]+(\d{1,2}(?:\.\d{1,3}){1,3})([ _.-](?:source|src|sources|zrodla|źródła))?$/i);
- const numeric=explicit||release;
- if(numeric)return {key:(numeric[1]+(numeric[3]||'')+'.'+ext).toLowerCase(),num:numeric[2],mark:'v'+numeric[2]};
- const draft=stem.match(/^(.+?)[ _.-]+(final(?:na)?\d*|draft\d*|ostateczna)$/i);
- return draft?{key:(draft[1]+'.'+ext).toLowerCase(),num:'',mark:draft[2].toLowerCase()}:null;
+ const f=namedFile(path);if(!versionFormats.has(f.ext)&&!f.ext.startsWith('tar.'))return null;
+ let stem=fold(f.stem),num='',stage='',index='',tail='';
+ const packaging=packages.has(f.ext)||f.ext.startsWith('tar.');
+ if(packaging){const flavor=stem.match(/[ _.-]+(source|sources|src|zrodla|zrodła)$/);if(flavor){tail=' '+flavor[1];stem=stem.slice(0,flavor.index)}}
+ for(const [kind,re] of stages){const match=stem.match(re);if(match){stage=kind;index=match[1]||'';stem=stem.slice(0,match.index);break}}
+ const numbered=stem.match(marker)||((stage||packaging)&&stem.match(/[ _.-]+(\d{1,2}(?:\.\d{1,3}){1,3})$/));
+ if(numbered){num=numbered[1];stem=stem.slice(0,numbered.index);
+ if(!stage){for(const [kind,re] of stages){const m=stem.match(re);if(m){stage=kind;index=m[1]||'';stem=stem.slice(0,m.index);break}}}}
+ if((!stage&&!num)||!stem.trim())return null;
+ // Preserve the original title, including accents. Folding is only for matching markers.
+ let title='';for(const c of f.stem){if(fold(title).length>=stem.length)break;title+=c}title=title.normalize('NFC').toLowerCase();
+ return {key:title+tail+'.'+f.ext,num:stage?'':num,mark:[num,stage,index].join('/'),label:[num,stage+(index?' '+index:'')].filter(Boolean).join(' · ')};
 }
 function versionFamilies(files){
  const records=files.map(f=>({f,parsed:version(f.path)}));
  const keys=new Set(records.filter(r=>r.parsed).map(r=>r.parsed.key));
- return group(records,r=>{const k=r.parsed?.key||base(r.f.path).toLowerCase();return keys.has(k)?k:null})
+ return group(records,r=>{const k=r.parsed?.key||namedFile(r.f.path).key;return keys.has(k)?k:null})
   .filter(rows=>new Set(rows.map(r=>r.parsed?.mark||'original')).size>1)
   .map(rows=>rows.map(r=>r.f));
 }
-function numbered(f,k){return f.eligible&&f.path.replace(/ \(\d+\)(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()}
+function numbered(f,k){return f.eligible&&f.path.replace(/(?: *\([1-9][0-9]{0,2}\))+(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()&&f.id!==k.id}
+function nameMatches(files,exact){
+ const groups=new Map();for(const g of exact)for(const f of g)groups.set(f.id,g);
+ return group(files,f=>{const n=namedFile(f.path);return versionFormats.has(n.ext)||n.ext.startsWith('tar.')?n.key:null})
+ .filter(g=>g.length>1&&g.some(f=>namedFile(f.path).copy)&&(!groups.has(g[0].id)||g.some(f=>groups.get(f.id)!==groups.get(g[0].id))));
+}
 const scanLabel=()=>android?'Skanuj całą pamięć':state?'Wybierz folder ponownie':'Wybierz folder do analizy';
 function duration(s){s=Math.ceil(s);if(s<60)return s+' s';if(s<3600)return Math.floor(s/60)+' min '+s%60+' s';return Math.floor(s/3600)+' godz. '+Math.floor(s%3600/60)+' min'}
 let scanTimer=null;
@@ -107,6 +143,12 @@ function copies(){
  for(const g of duplicates){const p=card();el('b',base(g[0].path)+' · '+g.length+' lokalizacje',p);
  for(const f of g){const row=el('label',null,p,'row'),k=g.find(x=>numbered(f,x));if(k){const c=el('input',null,row);c.type='checkbox';c.checked=chosen.has(f.id);c.onchange=()=>{if(c.checked)chosen.set(f.id,k.id);else chosen.delete(f.id);render()}}el('span',f.path,row);viewer(row,f);el('small',chosen.has(f.id)?'Do kwarantanny':k?'Zachowaj':'Tylko odczyt',row)}}
  if(chosen.size)button(by('body'),'Sprawdź plan ('+chosen.size+')',plan,'primary');
+ const matches=nameMatches(state.files,duplicates);
+ if(matches.length)el('h2','Podobne nazwy do porównania',by('body'));
+ for(const g of matches){const panel=card();const ordered=[...g].sort((a,b)=>Number(namedFile(a.path).copy)-Number(namedFile(b.path).copy));
+ const select=idx=>{const s=el('select',null,panel);for(const f of ordered){const o=el('option',f.path,s);o.value=f.id}s.selectedIndex=idx;return s};
+ const a=select(0),b=select(1);button(panel,'Porównaj pliki',()=>compare(g.find(f=>f.id===a.value),g.find(f=>f.id===b.value)));}
+
 }
 function plan(){const d=modal('Plan kwarantanny');const files=new Map(state.files.map(f=>[f.id,f]));const inspected=new Set();for(const [id,k] of chosen){const row=card(d);el('b','Do kwarantanny: '+files.get(id).path,row);viewer(row,files.get(id),false,()=>{if(!inspected.has(id))el('small','Obejrzano',row);inspected.add(id);confirm.disabled=inspected.size!==chosen.size});el('p','Zachowaj: '+files.get(k).path,row);viewer(row,files.get(k))}
  el('p','Przeniesienie na tym samym dysku zwolni 0 B. Potwierdź, że zaznaczone pobrania nie są backupami ani plikami używanymi przez projekty.',d,'warn');
@@ -130,16 +172,16 @@ function phoneVersions(){
 }
 function phoneVersionDetail(g){
  const host=by('body'),name=g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path);
- by('title').textContent=name;by('status').textContent=g.length+' wersji · '+fmt(g.reduce((n,f)=>n+f.size,0));
+ by('title').textContent=name;by('status').textContent=g.length+' plików · '+fmt(g.reduce((n,f)=>n+f.size,0));
  button(host,'‹ Wersje',()=>{phoneGroup=null;render()});
  const pair=el('div',null,host,'pair');
  const ordered=[...g].sort((a,b)=>(version(a.path)?.num||'').localeCompare(version(b.path)?.num||'','pl',{numeric:true})||a.time-b.time);
- const select=(value,label)=>{const s=el('select',null,pair);s.setAttribute('aria-label',label);for(const f of ordered){const o=el('option',version(f.path)?.num||base(f.path),s);o.value=f.id} s.value=value.id;return s};
+ const select=(value,label)=>{const s=el('select',null,pair);s.setAttribute('aria-label',label);for(const f of ordered){const o=el('option',base(f.path),s);o.value=f.id} s.value=value.id;return s};
  const a=select(ordered[0],'Pierwsza wersja');el('span','↔',pair);const b=select(ordered[ordered.length-1],'Druga wersja');
  const out=el('section',null,host);
  async function change(){const epoch=++detailEpoch;out.replaceChildren();const x=g.find(f=>f.id===a.value),y=g.find(f=>f.id===b.value);if(x===y){el('p','Wybierz dwie różne wersje.',out);return}
  const numeric=g.every(f=>version(f.path)?.num);const key=g[0].id;
- const preference=button(out,decisions.has(key)?'Zachowaj wszystkie':numeric?'Wskaż najwyższą wersję':'Wskaż ostatnio zmodyfikowaną',()=>{if(decisions.has(key))decisions.delete(key);else{const latest=numeric?ordered[ordered.length-1]:[...g].sort((l,r)=>r.time-l.time)[0];decisions.set(key,latest)}change()});
+ const preference=button(out,decisions.has(key)?'Zachowaj wszystkie':numeric?'Wskaż najwyższą wersję':'Wskaż ostatnio zmodyfikowaną',()=>{if(decisions.has(key))decisions.delete(key);else{const rank=numeric?f=>version(f.path).num:f=>f.time;const latest=numeric?ordered[ordered.length-1]:[...g].sort((l,r)=>r.time-l.time)[0];const ties=g.filter(f=>rank(f)===rank(latest));if(ties.length>1){const d=modal('Wybierz plik do zachowania');for(const f of ties)button(d,f.path,()=>{decisions.set(key,f);by('dialog').close();change()});return}decisions.set(key,latest)}change()});
  if(decisions.has(key))el('p','Do zachowania: '+base(decisions.get(key).path),out);
  if(!/\.zip$/i.test(x.path)||!/\.zip$/i.test(y.path)){button(out,'Porównaj zawartość',()=>compare(x,y),'primary');return}
  const stateLabel=el('p','Porównywanie zawartości…',out);

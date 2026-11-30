@@ -69,7 +69,7 @@ class Files
                     var f=new FileInfo(p);using var stream=Open(p);
                     string hash=Convert.ToHexString(SHA256.HashData(stream)); string id=Guid.NewGuid().ToString("N");
                     // Only loose numbered downloads may become candidates.
-                    bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@" \(\d+\)\.(pdf|txt|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                    bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"(?: *\([1-9][0-9]{0,2}\))+\.(pdf|txt|docx|xlsx|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
                     bool manual=downloads && dir==root && VersionKey(f.Name)!=null && stream.Length<=32768;
                     items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,manual);
@@ -115,7 +115,7 @@ class Files
         File.WriteAllText(Path.Combine(batch,"entry.json"),JsonSerializer.Serialize(new Entry(Path.GetFileName(p),Path.GetFileName(k),it.hash,manual)));
         Native.Rename(source,dest); items.Remove(id);return true;
     }
-    static bool NumberedCopyOf(string p,string k)=>string.Equals(System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(p),@" \(\d+\)$","")+Path.GetExtension(p),Path.GetFileName(k),StringComparison.OrdinalIgnoreCase);
+    static bool NumberedCopyOf(string p,string k)=>string.Equals(System.Text.RegularExpressions.Regex.Replace(Path.GetFileNameWithoutExtension(p),@"(?: *\([1-9][0-9]{0,2}\))+$","")+Path.GetExtension(p),Path.GetFileName(k),StringComparison.OrdinalIgnoreCase);
     record Entry(string name,string keeper,string hash,bool manual=false);
     (string file,Entry entry) FindEntry(string id) {
         CheckVault();if(!Guid.TryParseExact(id,"N",out _))throw new IOException();

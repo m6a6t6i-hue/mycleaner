@@ -24,3 +24,22 @@ assert.equal(families('Faktura_123.pdf','Faktura_124.pdf'),0);
 assert.equal(families('Dokumenty/Umowa_v2.docx','Pobrane/Umowa_v2.docx'),0);
 assert.equal(families('Umowa.docx','Umowa_v2.docx'),1);
 assert.equal(families('Mytify_0.7_source.zip','Mytify_1.0_source.zip'),1);
+
+for(const [a,b] of [
+ ['Umowa_wersja 2_RC1 (1).docx','Umowa_wersja 2_ostateczna.docx'],
+ ['Plan_v2-rc.1.zip','Plan_v2-final (1) (2).zip'],
+ ['Étude version 2 brouillon.docx','Étude version 2 définitive.docx'],
+ ['Bericht Version 2 Entwurf.xlsx','Bericht Version 2 Endfassung.xlsx'],
+ ['Oferta versión ٢ borrador.pdf','Oferta versión ٢ definitiva.pdf'],
+ ['Проект версия 2 черновик.docx','Проект версия 2 финальная.docx'],
+ ['文書_版本2_草稿.pdf','文書_版本2_最終版.pdf']
+])assert.equal(families(a,b),1,a);
+for(const name of ['Umowa (1).docx','Umowa(2).docx','Umowa (1) (2).docx','Copy of Umowa.docx','Umowa - Kopia.docx','Umowa - Copie.docx','Copia de Umowa.docx']){
+ assert.equal(context.namedFile(name).key,'umowa.docx',name);
+ assert.equal(families('Umowa.docx',name),0);
+}
+assert.equal(families('Umowa_v2.docx','Umowa_v2 (1).docx'),0);
+assert.equal(families('foto_final.jpg','foto_RC1 (1).jpg'),0);
+const original={id:'a',path:'Umowa.docx'}, numbered={id:'b',path:'Umowa (1).docx'};
+assert.equal(context.nameMatches([original,numbered],[]).length,1);
+assert.equal(context.nameMatches([original,numbered],[[original,numbered]]).length,0);
