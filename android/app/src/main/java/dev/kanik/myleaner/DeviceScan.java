@@ -14,6 +14,7 @@ final class DeviceScan {
         final File path;
         final long size,time;
         int group=-1;
+        String digest;
         Item(File file){path=file;size=file.length();time=file.lastModified();}
         boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
         JSONObject json(int i)throws JSONException{
@@ -70,7 +71,7 @@ final class DeviceScan {
                 try(InputStream in=new FileInputStream(item.path)){
                     int n;while((n=in.read(left))!=-1){md.update(left,0,n);readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
                     if(done-before!=item.size||!item.unchanged())throw new IOException();
-                    String hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);
+                    String hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);item.digest=hash;
                     hashes.computeIfAbsent(hash,k->new ArrayList<>()).add(item);
                 }catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
                 checked++;done=before+item.size;progress(item.path,false);

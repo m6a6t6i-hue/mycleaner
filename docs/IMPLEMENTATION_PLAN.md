@@ -33,3 +33,6 @@ Pojemność, wolne/zajęte, kategorie danych, największe pliki i katalogi, sort
 
 ## Testy obowiązkowe
 Brak utraty danych poza jawnie potwierdzonymi operacjami, zmiana pliku po skanie, brak miejsca, odmowa dostępu, anulowanie, awaria, konflikt ścieżek, brak danych SMART, zmiana motywu systemowego, oba motywy i rozmiary ekranów. Stany niedostępne oznaczać jasno, bez fikcyjnych danych. Nie publikować jako kompletnego wydania funkcji, które nie przeszły testów.
+
+## Etap wdrożeniowy: Android — usuwanie identycznych kopii
+Gałąź feature/android-cleanup: jawne potwierdzenie listy, ponowna walidacja natywna identyfikatorów, lokalizacji, SHA-256 ze skanu, zawartości bajt po bajcie i metadanych. Żaden zachowywany plik nie może być równocześnie celem usunięcia. Trwałe usuwanie wyłącznie w publicznych katalogach pamięci głównej; wersje, chronione ścieżki, kosz i karta SD poza tym etapem. Raportuje rozmiary usuniętych plików (nie pomiar przyrostu wolnych bloków). Anulowanie zatrzymuje kolejne operacje, nie cofa wykonanych. Kwarantanna, odzyskiwanie i sprzątanie wersji pozostają do osobnego wdrożenia. Testy gałęzi bez publikowania release.

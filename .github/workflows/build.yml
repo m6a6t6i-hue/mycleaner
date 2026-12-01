@@ -1,7 +1,7 @@
 name: Myleaner builds
 on:
   push:
-    branches: [main]
+    branches: [main, feature/android-cleanup]
     paths: ['app/**','android/**','windows/**','.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
@@ -70,6 +70,7 @@ jobs:
           name: Myleaner-Android
           path: android/app/build/outputs/apk/debug/*.apk
   release:
+    if: github.ref == 'refs/heads/main'
     needs: [windows, android, layout]
     runs-on: ubuntu-latest
     permissions:

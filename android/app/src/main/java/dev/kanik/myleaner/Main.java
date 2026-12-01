@@ -20,6 +20,8 @@ import java.util.concurrent.*;
 public final class Main extends Activity {
     private WebView web;
     private WipeEngine wipe;
+    private final java.util.concurrent.atomic.AtomicBoolean cleanupStop=new java.util.concurrent.atomic.AtomicBoolean();
+    private final java.util.concurrent.atomic.AtomicBoolean cleanupBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private boolean darkSystem(){return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<DeviceScan.Item> files=Collections.emptyList();
@@ -38,6 +40,8 @@ public final class Main extends Activity {
         @JavascriptInterface public void send(String raw){
             try{
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
+                if("cleanupCancel".equals(op)){cleanupStop.set(true);reply(n,true,null);return;}
+                if("cleanupCopies".equals(op)){if(!cleanupBusy.compareAndSet(false,true)){reply(n,null,"Sprzątanie już trwa.");return;}cleanupStop.set(false);worker.execute(()->{try{if(!allowed())throw new IOException("Brak dostępu do plików.");JSONObject result=CleanupEngine.run(files,new JSONArray(a.getString(0)),cleanupStop,event->runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript("window.cleanupProgress("+event.toString()+")",null);}));reply(n,result,null);}catch(Exception ex){reply(n,null,ex.getMessage());}finally{cleanupBusy.set(false);}});return;}
                 if("wipeCancel".equals(op)){wipe.cancel();reply(n,true,null);return;}
                 if("wipe".equals(op))wipe.cancelled.set(false);
                 if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
@@ -161,5 +165,5 @@ public final class Main extends Activity {
     }
     @Override public void onBackPressed(){web.evaluateJavascript("window.goBack ? window.goBack() : false",result->{if(!"true".equals(result))super.onBackPressed();});}
     @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(web!=null)web.evaluateJavascript("window.nativeThemeChanged && window.nativeThemeChanged("+darkSystem()+")",null);}
-    @Override protected void onDestroy(){if(wipe!=null)wipe.cancel();worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(wipe!=null)wipe.cancel();cleanupStop.set(true);worker.shutdownNow();super.onDestroy();}
 }

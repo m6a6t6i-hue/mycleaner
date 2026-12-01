@@ -169,3 +169,25 @@ for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrol
         find("Koniec nagrania")
     find("Obejrzano",tap=True)
 print("Photo and document previews opened and returned to results.")
+
+# Execute real cleanup only on the emulator's own generated fixture.
+find("Wróć",tap=True,exact=True)
+find("Sprzątanie",tap=True)
+find("Wykonaj sprzątanie",tap=True,scroll=True)
+find("Potwierdź sprzątanie")
+find("Usuń wybrane kopie",tap=True,scroll=True)
+find("Sprzątanie zakończone")
+find("Usunięte pliki: 1 / 1")
+paths=["/data/media/0/Documents/QA/scan-proof-A.bin","/data/media/0/Download/QA/scan-proof-B.bin"]
+survivors=[]
+for p in paths:
+    try:
+        adb("shell","ls",p)
+        survivors.append(p)
+    except subprocess.CalledProcessError:
+        pass
+assert len(survivors)==1, survivors
+import hashlib
+expected=hashlib.sha256(b"duplicate fixture"*65536).hexdigest()
+assert adb("shell","sha256sum",survivors[0]).split()[0]==expected
+print("Cleanup removed one fixture, and the retained file matches the original hash.")
