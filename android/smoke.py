@@ -137,6 +137,7 @@ def prepare_emulator():
 
 prepare_emulator()
 adb("install","-r","android/app/build/outputs/apk/debug/app-debug.apk")
+adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS")
 def seed(local, directory, name):
     target="/data/media/0/"+directory+"/QA"
     adb("shell","mkdir","-p",target)
@@ -184,6 +185,13 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
+# Background the app immediately after granting access; the native service must finish independently.
+time.sleep(.5)
+adb("shell","input","keyevent","KEYCODE_HOME")
+time.sleep(2)
+notices=adb("shell","dumpsys","notification")
+assert PKG in notices, "Missing application notification"
+adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("Kopie",tap=True,exact=True,scroll=True)
 find("Zobacz wszystkie kopie: scan-proof",tap=True,scroll=True)
 find("scan-proof-A.bin")

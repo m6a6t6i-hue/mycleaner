@@ -1,0 +1,155 @@
+package dev.kanik.myleaner;
+
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.*;
+import android.os.storage.*;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public final class OperationService extends Service {
+    private static final String CHANNEL="mylean_operations", ACTION_STOP="dev.kanik.myleaner.STOP";
+    private static final int NOTICE=41;
+    static volatile List<DeviceScan.Item> files=Collections.emptyList();
+    static final VersionVault vault=new VersionVault();
+    static WipeEngine wipe;
+    static TrashEngine trash;
+    private static volatile Job job;
+    private volatile Thread runner;
+    private PowerManager.WakeLock wake;
+    private long lastNotice;
+    private static final class Job {
+        final String id=UUID.randomUUID().toString(),kind;
+        final JSONArray args;
+        final AtomicBoolean stop=new AtomicBoolean();
+        volatile boolean done,started;
+        volatile JSONObject progress,result;
+        volatile String error;
+        volatile Thread thread;
+        Job(String kind,JSONArray args){this.kind=kind;this.args=args;}
+    }
+    static synchronized void initialize(Context c){
+        if(wipe==null){wipe=new WipeEngine(c.getFilesDir());wipe.cleanStale();trash=new TrashEngine(c);}
+    }
+    static boolean allowed(Context c){return Build.VERSION.SDK_INT>=30?Environment.isExternalStorageManager():c.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;}
+    static boolean busy(){Job j=job;return j!=null&&!j.done;}
+    static synchronized String start(Context c,String kind,JSONArray args)throws Exception{
+        initialize(c);
+        if(busy())throw new IOException("Inna operacja już trwa.");
+        if(!Arrays.asList("scan","cleanup","wipe").contains(kind))throw new IOException("Nieznana operacja.");
+        if(!kind.equals("wipe")&&!allowed(c))throw new IOException("Brak dostępu do plików.");
+        Job previous=job,j=new Job(kind,args);job=j;
+        try{c.startForegroundService(new Intent(c,OperationService.class));}
+        catch(RuntimeException ex){job=previous;throw ex;}
+        return j.id;
+    }
+    static JSONObject snapshot()throws JSONException{
+        Job j=job;if(j==null)return new JSONObject();
+        return new JSONObject().put("id",j.id).put("kind",j.kind).put("done",j.done).put("cancelled",j.stop.get())
+          .put("progress",j.progress==null?JSONObject.NULL:j.progress).put("result",j.result==null?JSONObject.NULL:j.result)
+          .put("error",j.error==null?JSONObject.NULL:j.error);
+    }
+    static synchronized void ack(String id){Job j=job;if(j!=null&&j.done&&j.id.equals(id))job=null;}
+    static void cancel(){Job j=job;if(j==null||j.done)return;j.stop.set(true);if(j.kind.equals("wipe"))wipe.cancel();if(j.kind.equals("scan")&&j.thread!=null)j.thread.interrupt();}
+    @Override public IBinder onBind(Intent intent){return null;}
+    @Override public void onCreate(){super.onCreate();initialize(this);NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Operacje Mylean",NotificationManager.IMPORTANCE_LOW));}
+    private String title(Job j){return j.kind.equals("scan")?"Skanowanie pamięci":j.kind.equals("cleanup")?"Sprzątanie pamięci":"Nadpisywanie wolnego miejsca";}
+    private Notification notification(Job j,boolean finished){
+        PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,OperationService.class).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title(j))
+            .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(!finished).setAutoCancel(finished);
+        JSONObject p=j.progress;
+        if(finished){boolean partial=j.result!=null&&j.result.optBoolean("partial");String line=j.error!=null?"Operacja nieukończona":j.stop.get()?"Zatrzymano":partial?"Zakończono częściowo":"Zakończono";b.setContentText(line+" · Dotknij, aby zobaczyć wynik");}
+        else {String phase=p==null?"Przygotowanie…":p.optString("phase","Przetwarzanie…");long total=p==null?0:p.optLong("total",p.optLong("budget",0)),done=p==null?0:p.optLong("done",p.optLong("written",0));
+            b.setContentText(j.stop.get()?"Zatrzymywanie…":phase).setProgress(100,total>0?(int)Math.min(100,Math.max(0,100.0*done/total)):0,total<=0);
+            b.addAction(new Notification.Action.Builder(null,"Zatrzymaj",stop).build());}
+        return b.build();
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int startId){
+        if(intent!=null&&ACTION_STOP.equals(intent.getAction())){cancel();if(!busy())stopSelf();return START_NOT_STICKY;}
+        Job j=job;if(j==null||j.done){stopSelf();return START_NOT_STICKY;}
+        if(j.started)return START_NOT_STICKY;
+        j.started=true;lastNotice=0;
+        try{startForeground(NOTICE,notification(j,false));
+            PowerManager pm=getSystemService(PowerManager.class);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Mylean:Operation");wake.setReferenceCounted(false);wake.acquire();
+        }catch(Exception ex){j.error="Nie można uruchomić pracy w tle: "+ex.getMessage();j.done=true;stopSelf();return START_NOT_STICKY;}
+        runner=new Thread(()->execute(j),"mylean-operation");j.thread=runner;runner.start();return START_NOT_STICKY;
+    }
+    private void publish(Job j,JSONObject p){j.progress=p;long now=SystemClock.elapsedRealtime();if(now-lastNotice>=750){lastNotice=now;try{getSystemService(NotificationManager.class).notify(NOTICE,notification(j,false));}catch(Exception ignored){}}}
+    private void execute(Job j){
+        try{
+            if(j.kind.equals("scan"))j.result=scan(j);
+            else if(j.kind.equals("cleanup"))j.result=cleanup(j);
+            else {long bytes=Long.parseLong(j.args.getString(0));String[] patterns=j.args.getString(1).split(",");boolean verify=Boolean.parseBoolean(j.args.getString(2));wipe.cancelled.set(j.stop.get());
+                j.result=wipe.run(bytes,patterns,verify,p->{try{p.put("total",bytes*patterns.length);}catch(JSONException ignored){}publish(j,p);});
+                if(j.result.optBoolean("cancelled"))j.stop.set(true);
+                boolean partial=!j.result.isNull("error")||!j.result.optBoolean("cleaned");j.result.put("partial",partial).put("passes",patterns.length).put("verify",verify);
+                history("wipe",j.result.optLong("written"),j.result.optInt("completed"),j.stop.get()?"cancelled":partial?"partial":"ok");
+            }
+        }catch(Exception ex){j.error=ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage();android.util.Log.e("MyleanOperations",j.kind,ex);}
+        finally{
+            j.thread=null;
+            new Handler(Looper.getMainLooper()).post(()->{
+                j.done=true;
+                try{stopForeground(STOP_FOREGROUND_REMOVE);getSystemService(NotificationManager.class).notify(NOTICE,notification(j,true));}catch(Exception ignored){}
+                if(wake!=null&&wake.isHeld())wake.release();
+                stopSelf();
+            });
+        }
+    }
+    private JSONObject scan(Job j)throws Exception{
+        files=Collections.emptyList();vault.reset();trash.reset();
+        List<File> roots=new ArrayList<>();
+        if(Build.VERSION.SDK_INT>=30){for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){File root=v.getDirectory();if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState())))roots.add(root);}}
+        else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null)roots.add(root);}}
+        if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
+        DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p));
+        JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
+        files=scan.items;long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
+        history("scan",bytes,files.size(),result.optInt("skipped")>0?"partial":"ok");return result;
+    }
+    private void history(String kind,long bytes,int count,String status){
+        try{SharedPreferences prefs=getSharedPreferences("Main",MODE_PRIVATE);JSONArray old=new JSONArray(prefs.getString("operationHistory","[]"));JSONArray next=new JSONArray().put(new JSONObject().put("kind",kind).put("at",System.currentTimeMillis()).put("bytes",bytes).put("count",count).put("status",status));for(int i=0;i<Math.min(49,old.length());i++)next.put(old.get(i));prefs.edit().putString("operationHistory",next.toString()).commit();}catch(Exception ex){android.util.Log.w("MyleanOperations","History",ex);}
+    }
+    private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
+    private JSONObject cleanup(Job j)throws Exception{
+        JSONArray copies=j.args.getJSONArray(0),versions=j.args.getJSONArray(1),bin=j.args.getJSONArray(2);
+        int total=copies.length()+versions.length()+bin.length();if(total<1||total>30000)throw new IOException("Nieprawidłowa liczba operacji.");
+        if(!allowed(this))throw new IOException("Brak dostępu.");
+        Set<Integer> targets=new HashSet<>(),copyTargets=new HashSet<>(),versionKeepers=new HashSet<>();Set<String> trashIds=new HashSet<>();
+        for(int i=0;i<copies.length();i++){JSONArray p=copies.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);if(f<0||k<0||f>=files.size()||k>=files.size()||f==k||!targets.add(f))throw new IOException("Nieprawidłowy plan kopii.");copyTargets.add(f);}
+        for(int i=0;i<versions.length();i++){JSONArray p=versions.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);String mode=p.getString(2);if(f<0||k<0||f>=files.size()||k>=files.size()||f==k||!targets.add(f)||!Arrays.asList("delete","move").contains(mode))throw new IOException("Nieprawidłowy plan wersji.");versionKeepers.add(k);}
+        for(int k:versionKeepers)if(targets.contains(k))throw new IOException("Plan usuwa zachowywaną wersję.");
+        for(int i=0;i<bin.length();i++){String id=bin.getString(i);if(!trashIds.add(id)||!trash.trashSnapshot.containsKey(id))throw new IOException("Nieprawidłowy plan kosza.");}
+        File disk=Environment.getExternalStorageDirectory();long before=disk.getUsableSpace(),copyBytes=0,versionBytes=0,trashBytes=0;
+        int copyCount=0,deleted=0,moved=0,trashCount=0,done=0,moveTotal=0;
+        JSONArray failed=new JSONArray();
+        for(int i=0;i<versions.length();i++)if(versions.getJSONArray(i).getString(2).equals("move"))moveTotal++;
+        if(copies.length()>0&&!j.stop.get()){
+            JSONObject r=CleanupEngine.run(files,copies,j.stop,p->{try{cleanupProgress(j,p.optInt("done"),total,"Kopie · "+p.optInt("done")+" / "+total,p.optLong("bytes"));}catch(JSONException ignored){}});
+            copyCount=r.getJSONArray("removed").length();copyBytes=r.optLong("bytes");done=r.optInt("processed");JSONArray f=r.getJSONArray("failed");for(int i=0;i<f.length();i++)failed.put(f.get(i));
+        }
+        if(copies.length()>0)history("copies",copyBytes,copyCount,j.stop.get()?"cancelled":copyCount<copies.length()?"partial":"ok");
+        for(int i=0;i<versions.length()&&!j.stop.get();i++){
+            JSONArray p=versions.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);String mode=p.getString(2);
+            try{String token=vault.review(files,f,k);if(j.stop.get())break;if(mode.equals("move")){vault.move(files,f,k,token);moved++;}else{versionBytes+=vault.deleteReviewed(files,f,k,token);deleted++;}}
+            catch(Exception ex){failed.put(new JSONObject().put("path",files.get(f).path.getAbsolutePath()).put("error",ex.getMessage()==null?"Błąd wersji":ex.getMessage()));}
+            cleanupProgress(j,++done,total,"Wersje · "+done+" / "+total,copyBytes+versionBytes);
+        }
+        if(versions.length()>moveTotal)history("versions",versionBytes,deleted,j.stop.get()?"cancelled":deleted<versions.length()-moveTotal?"partial":"ok");
+        if(moveTotal>0)history("quarantine",0,moved,j.stop.get()?"cancelled":moved<moveTotal?"partial":"ok");
+        for(int i=0;i<bin.length()&&!j.stop.get();i++){
+            String id=bin.getString(i);JSONObject row=trash.trashSnapshot.get(id);
+            try{trashBytes+=trash.trashDelete(id);trashCount++;}catch(Exception ex){failed.put(new JSONObject().put("path",row==null?"Kosz":row.optString("path")).put("error",ex.getMessage()==null?"Błąd kosza":ex.getMessage()));}
+            cleanupProgress(j,++done,total,"Kosz · "+done+" / "+total,copyBytes+versionBytes+trashBytes);
+        }
+        if(bin.length()>0)history("trash",trashBytes,trashCount,j.stop.get()?"cancelled":trashCount<bin.length()?"partial":"ok");
+        files=Collections.emptyList();vault.reset();trash.reset();
+        return new JSONObject().put("bytes",copyBytes+versionBytes+trashBytes).put("freeBefore",before).put("freeAfter",disk.getUsableSpace()).put("copies",copyCount).put("copyTotal",copies.length()).put("versions",deleted).put("versionTotal",versions.length()-moveTotal).put("moved",moved).put("moveTotal",moveTotal).put("trash",trashCount).put("trashTotal",bin.length()).put("skipped",total-copyCount-deleted-moved-trashCount).put("failed",failed).put("partial",failed.length()>0).put("cancelled",j.stop.get());
+    }
+    @Override public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
+}
