@@ -51,3 +51,5 @@ Skan, zbiorcze sprzątanie oraz nadpisywanie wykonywane przez jedną usługę fo
 
 ## 0.2.31 – odzyskiwanie Windows, etap 1
 Szybki skan metadanych przez The Sleuth Kit fls/icat. Silnik instalowany osobno z oficjalnej paczki; wybór fls.exe, dysku lub obrazu RAW, offset sektora, selekcja wyników, odczyt do nowego katalogu na innym woluminie logicznym. Nie gwarantuje integralności i nie rozpoznaje jeszcze fizycznej tożsamości dysków. Brak automatycznej eskalacji administratora, głębokiego skanu i analizy Androida. Test parsera w self-test. QPhotoRec/PhotoRec planowany osobno.
+
+Zapis odzyskanych plików wymaga potwierdzenia innego fizycznego nośnika przez IOCTL_VOLUME_GET_VOLUME_DISK_EXTENTS; odmawia w razie braku danych. Obraz RAW jest sprawdzany pod kątem zmiany rozmiaru/czasu. Nie gwarantuje to integralności danych z aktywnego woluminu.

@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Text;
 using System.Text.RegularExpressions;
 namespace Myleaner;
@@ -8,6 +10,18 @@ sealed class RecoveryEngine
     public record Candidate(string id,string path,long size,string status);
     string? toolDir,source,sourceRoot;
     long offset;
+    long imageLength,imageTime;
+    HashSet<uint>? sourceDisks;
+    [DllImport("kernel32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern SafeFileHandle CreateFileW(string path,uint access,uint share,IntPtr security,uint creation,uint flags,IntPtr template);
+    [DllImport("kernel32.dll",SetLastError=true)] static extern bool DeviceIoControl(SafeFileHandle h,uint control,IntPtr input,uint inputSize,byte[] output,uint outputSize,out uint returned,IntPtr overlapped);
+    static HashSet<uint> PhysicalDisks(string root){
+        if(!Regex.IsMatch(root,@"^[A-Za-z]:\\$"))throw new IOException("Nie można zweryfikować fizycznego nośnika.");
+        using var h=CreateFileW(@"\\.\"+root.TrimEnd('\\'),0,3,IntPtr.Zero,3,0,IntPtr.Zero);
+        var b=new byte[65536];
+        if(h.IsInvalid||!DeviceIoControl(h,0x00560000,IntPtr.Zero,0,b,(uint)b.Length,out uint n,IntPtr.Zero)||n<8)throw new IOException("Nie można zweryfikować fizycznego nośnika. Uruchom jako administrator.");
+        uint count=BitConverter.ToUInt32(b,0);if(count==0||count>(n-8)/24)throw new IOException("Nieprawidłowa mapa nośników.");
+        var disks=new HashSet<uint>();for(int i=0;i<count;i++)disks.Add(BitConverter.ToUInt32(b,8+24*i));return disks;
+    }
     readonly Dictionary<string,Candidate> candidates=new();
     static readonly Regex Entry=new(@"^r/[r-]\s+\*\s+(\d+(?:-\d+-\d+)?):\s+(.+)$",RegexOptions.CultureInvariant);
     public bool Configured=>toolDir!=null&&File.Exists(Path.Combine(toolDir,"fls.exe"))&&File.Exists(Path.Combine(toolDir,"icat.exe"));
@@ -20,11 +34,11 @@ sealed class RecoveryEngine
     public object Drives()=>DriveInfo.GetDrives().Where(d=>d.IsReady&&(d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable)).Select(d=>new {id=d.Name,label=d.Name+" · "+d.DriveFormat,total=d.TotalSize}).ToArray();
     public void SelectDrive(string drive){
         if(!Regex.IsMatch(drive,@"^[A-Za-z]:\\$")||!DriveInfo.GetDrives().Any(d=>d.IsReady&&d.Name.Equals(drive,StringComparison.OrdinalIgnoreCase)&&(d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable)))throw new IOException("Nieprawidłowy wolumin.");
-        sourceRoot=drive;source=@"\\.\"+drive.TrimEnd('\\');offset=0;candidates.Clear();
+        sourceDisks=PhysicalDisks(drive);sourceRoot=drive;source=@"\\.\"+drive.TrimEnd('\\');offset=0;imageLength=0;candidates.Clear();
     }
     public void SelectImage(string image,long sector){
         var full=Path.GetFullPath(image);if(!File.Exists(full)||sector<0||sector>new FileInfo(full).Length/512)throw new IOException("Nieprawidłowy obraz lub offset.");
-        source=full;sourceRoot=Path.GetPathRoot(full);offset=sector;candidates.Clear();
+        sourceRoot=Path.GetPathRoot(full);sourceDisks=PhysicalDisks(sourceRoot!);source=full;offset=sector;var info=new FileInfo(full);imageLength=info.Length;imageTime=info.LastWriteTimeUtc.Ticks;candidates.Clear();
     }
     static string SafeName(string name){
         var n=name.Split('/','\\').LastOrDefault()??"";
@@ -66,6 +80,8 @@ sealed class RecoveryEngine
         var root=Path.GetPathRoot(Path.GetFullPath(folder));
         if(root==null||root.Equals(sourceRoot,StringComparison.OrdinalIgnoreCase))throw new IOException("Wybierz inny wolumin docelowy niż źródło.");
         if(!Directory.Exists(folder))throw new IOException("Katalog docelowy nie istnieje.");
+        if(sourceDisks==null||!PhysicalDisks(sourceRoot).SetEquals(sourceDisks)||PhysicalDisks(root).Overlaps(sourceDisks))throw new IOException("Wybierz inny fizyczny nośnik. Inna partycja tego samego dysku nie wystarczy.");
+        if(!source.StartsWith(@"\\.\",StringComparison.Ordinal)){var info=new FileInfo(source);if(!info.Exists||info.Length!=imageLength||info.LastWriteTimeUtc.Ticks!=imageTime)throw new IOException("Obraz zmienił się od skanowania.");}
         for(var d=new DirectoryInfo(folder);d!=null;d=d.Parent)if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Katalog docelowy zawiera przekierowanie.");
         if(ids.Length==0||ids.Distinct().Count()!=ids.Length||ids.Any(id=>!candidates.ContainsKey(id)))throw new IOException("Nieprawidłowy wybór.");
         var batch=Path.Combine(folder,"Mylean-Recovery-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(batch);
@@ -75,6 +91,7 @@ sealed class RecoveryEngine
             var row=candidates[id];var dest=Path.Combine(batch,id+"_"+SafeName(row.path));var partial=dest+".partial";
             try{
                 using var p=Start("icat",new[]{"-r"}.Concat(SourceArgs()).Append(id).ToArray());
+                try{
                 using var reg=ct.Register(()=>Kill(p));var errors=p.StandardError.ReadToEndAsync();
                 long count=0;
                 await using(var output=new FileStream(partial,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true)){
@@ -88,6 +105,7 @@ sealed class RecoveryEngine
                 await p.WaitForExitAsync(ct);ct.ThrowIfCancellationRequested();var error=await errors;
                 if(p.ExitCode!=0||count!=row.size)throw new IOException("Niepełny odczyt: "+error.Trim());
                 File.Move(partial,dest,false);complete++;bytes+=count;results.Add(new{path=dest,status="Odczytano pełny rozmiar; integralność niepotwierdzona"});
+                }finally{Kill(p);}
             }catch(Exception ex){results.Add(new{path=partial,status=ex.Message});}
         }
         return new{complete,total=ids.Length,bytes,folder=batch,cancelled=ct.IsCancellationRequested,rows=results};

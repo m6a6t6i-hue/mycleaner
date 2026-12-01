@@ -261,6 +261,7 @@ else:
     raise AssertionError("Version was not moved")
 find("Gotowe",tap=True,exact=True)
 find("Odzyskiwanie plików",tap=True)
+find("Kwarantanna Mylean",tap=True)
 find("qa-story-v1.txt",scroll=True)
 find("Przywróć",tap=True,exact=True,scroll=True)
 # A new file at the original path must never be overwritten.
@@ -290,6 +291,7 @@ with tempfile.TemporaryDirectory() as folder:
     duplicate.write_bytes(b"combined cleanup fixture"*4096)
     seed(duplicate,"Documents","combined-A.bin")
     seed(duplicate,"Download","combined-B.bin")
+find("Wróć",tap=True,exact=True)
 find("Wróć",tap=True,exact=True)
 find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie",tap=True)
