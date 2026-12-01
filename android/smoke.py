@@ -21,7 +21,18 @@ def find(label, tap=False, seconds=90, exact=False):
             root = ET.fromstring(adb("shell", "cat", "/data/local/tmp/myleaner-ui.xml"))
         except (subprocess.SubprocessError, ET.ParseError):
             continue
-        for node in root.iter("node"):
+        # A system launcher ANR is an infrastructure failure, not an app result.
+        # Dismiss only the known Quickstep ANR; never dismiss a Mylean ANR.
+        nodes = list(root.iter("node"))
+        if any("quickstep isn't responding" in n.get("text","").casefold() for n in nodes):
+            close = next((n for n in nodes if n.get("resource-id") == "android:id/aerr_close"), None)
+            if close is not None:
+                a,b,c,d = map(int,re.findall(r"\d+",close.get("bounds","")))
+                adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+                time.sleep(2)
+                adb("shell","am","start","-W","-n",PKG+"/.Main")
+                continue
+        for node in nodes:
             if exact and label.casefold() not in [node.get("text","").casefold(),node.get("content-desc","").casefold()]:
                 continue
             if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
@@ -61,6 +72,12 @@ def prepare_emulator():
                 raise RuntimeError("Shared storage is not mounted")
             adb("shell","input","keyevent","KEYCODE_WAKEUP")
             adb("shell","wm","dismiss-keyguard")
+            # Avoid a first-launch race with launcher and background boot work.
+            adb("shell","settings","put","global","window_animation_scale","0")
+            adb("shell","settings","put","global","transition_animation_scale","0")
+            adb("shell","settings","put","global","animator_duration_scale","0")
+            if adb("shell","getprop","init.svc.bootanim").strip() not in ("stopped",""):
+                raise RuntimeError("Boot animation is still running")
             return
         except (subprocess.SubprocessError, RuntimeError) as exc:
             last = exc
