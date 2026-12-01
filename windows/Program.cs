@@ -245,6 +245,8 @@ class Window:Form
             FormClosed+=(_,_)=>themeWatch.Dispose();themeWatch.Start();
             view.CoreWebView2.NewWindowRequested+=(_,e)=>e.Handled=true;
             view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
+            bool smokeRiskAccepted=false;
+            bool RiskAccepted()=>smoke?smokeRiskAccepted:Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1");
             view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
               using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
               if(m.GetProperty("op").GetString()=="benchmarkCancel"){benchmarking?.Cancel();Reply(n,true,null);return;}
@@ -255,9 +257,9 @@ class Window:Form
               try{
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
-                if(op=="riskGet")result=args.Length==1&&args[0]=="data-loss-v1"&&Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1");
-                else if(op=="riskAccept"){if(args.Length!=1||args[0]!="data-loss-v1")throw new IOException("Nieprawidłowa wersja ostrzeżenia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("AcceptedRisk","data-loss-v1");result=true;}
-                else if(op!="languageGet"&&op!="languageSet"&&op!="themeGet"&&op!="themeSet"&&!Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1"))throw new IOException("Najpierw zaakceptuj ostrzeżenie o ryzyku utraty danych.");
+                if(op=="riskGet")result=args.Length==1&&args[0]=="data-loss-v1"&&RiskAccepted();
+                else if(op=="riskAccept"){if(args.Length!=1||args[0]!="data-loss-v1")throw new IOException("Nieprawidłowa wersja ostrzeżenia.");if(smoke)smokeRiskAccepted=true;else{using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("AcceptedRisk","data-loss-v1");}result=true;}
+                else if(op!="languageGet"&&op!="languageSet"&&op!="themeGet"&&op!="themeSet"&&!RiskAccepted())throw new IOException("Najpierw zaakceptuj ostrzeżenie o ryzyku utraty danych.");
                 else if(op=="languageGet")result=LocaleText.Language();
                 else if(op=="languageSet"){LocaleText.Set(args[0]);result=true;}
                 else if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
@@ -300,8 +302,18 @@ class Window:Form
             };
             if(smoke)view.CoreWebView2.NavigationCompleted+=async (_,e)=>{
                 if(!e.IsSuccess)return;
-                var ok=await view.ExecuteScriptAsync("document.querySelectorAll('.tool-tile').length === 4 && !document.querySelector('#nav') && !document.querySelector('.scan-action')");
-                Result=ok=="true"&&PreviewWindow.CheckImage(this)?0:5;Close();
+                try{
+                    async Task<bool> WaitFor(string expression){
+                        for(int i=0;i<100;i++){if(await view.ExecuteScriptAsync(expression)=="true")return true;await Task.Delay(100);}
+                        return false;
+                    }
+                    bool warning=await WaitFor("Boolean(document.querySelector('#dialog.risk-dialog[open]')) && document.querySelectorAll('.tool-tile').length===0");
+                    bool disabled=warning&&await WaitFor("Boolean(document.querySelector('#actions button:disabled'))");
+                    if(!disabled){Result=5;Close();return;}
+                    await view.ExecuteScriptAsync("document.querySelector('#actions input[type=checkbox]').click();document.querySelector('#actions button').click()");
+                    bool ok=await WaitFor("document.querySelectorAll('.tool-tile').length===4 && !document.querySelector('#dialog[open]') && !document.querySelector('#nav') && !document.querySelector('.scan-action')");
+                    Result=ok&&smokeRiskAccepted&&PreviewWindow.CheckImage(this)?0:5;
+                }catch{Result=5;}Close();
             };
             using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
           }catch(Exception ex){if(!smoke)MessageBox.Show(ex.Message,"Myleaner");Close();}

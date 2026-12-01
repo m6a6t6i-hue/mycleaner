@@ -1001,9 +1001,10 @@ function recoverySelection(parent,rows,options){
  found.textContent=String(rows.length);size.textContent=fmt(rows.reduce((n,f)=>n+Math.max(0,Number(f.size)||0),0));
  const controls=el('div',null,parent,'recovery-controls'),search=el('input',null,controls,'query');search.type='search';search.placeholder=tr('Szukaj pliku');search.setAttribute('aria-label',tr('Szukaj pliku'));
  const filter=el('select',null,controls);filter.setAttribute('aria-label',tr('Rodzaj danych'));
- const optionsList=kinds?Object.entries(kinds):[...new Set(rows.map(f=>String(f.format||namedFile(f.path||f.name||'').ext||'').toLowerCase()))].filter(Boolean).sort().map(k=>[k,k.toUpperCase()]);
- for(const [id,n] of [['all',tr('Wszystkie')],...optionsList]){const o=el('option',n+' · '+rows.filter(f=>id==='all'||key(f)===id).length,filter);o.value=id}
- function key(f){return kinds?f.kind:String(f.format||namedFile(f.path||f.name||'').ext||'').toLowerCase()}
+ const keys=new Map(),counts=new Map();for(const f of rows){const k=kinds?f.kind:String(f.format||namedFile(f.path||f.name||'').ext||'').toLowerCase();keys.set(f.id,k);counts.set(k,(counts.get(k)||0)+1)}
+ function key(f){return keys.get(f.id)||''}
+ const optionsList=kinds?Object.entries(kinds):[...counts.keys()].filter(Boolean).sort().map(k=>[k,k.toUpperCase()]);
+ for(const [id,n] of [['all',tr('Wszystkie')],...optionsList]){const o=el('option',n+' · '+(id==='all'?rows.length:counts.get(id)||0),filter);o.value=id}
  const sort=el('select',null,controls);sort.setAttribute('aria-label',tr('Sortowanie'));for(const [id,n] of [['name',tr('Według nazwy')],['size',tr('Od największych')],['date',tr('Od najnowszych')]]){const o=el('option',n,sort);o.value=id}
  const name=f=>f.name||base(f.path||'');const visible=()=>rows.filter(f=>(filter.value==='all'||filter.value===key(f))&&(name(f)+' '+(f.path||'')).toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase())).sort((a,b)=>sort.value==='size'?b.size-a.size:sort.value==='date'?(b.time||0)-(a.time||0):name(a).localeCompare(name(b),locale(),{numeric:true}));
  let limit=100;const toolbar=el('div',null,parent,'buttons recovery-toolbar');

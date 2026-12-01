@@ -91,3 +91,5 @@ Obowiązkowa akceptacja ostrzeżenia o ryzyku trwałej utraty danych przed dost�
 
 ## 0.2.43 – odzyskiwanie i diagnostyka UX
 Wspólna lista wyników odzyskiwania dla kosza/kopii Android, obrazów RAW i rekordów Windows: liczba i rozmiar wyników, wybrane pliki i rozmiar, wyszukiwanie, filtrowanie, sortowanie, zaznaczenie widocznej strony, czyszczenie wyboru, 100 wyników na stronę. Wybór utrzymany przy zmianie filtra. Dodatkowa filtracja ścieżek miniatur po stronie UI, niezależnie od silnika; bez generowania miniatur z cache. Animacja zębatek także w Windows recovery, szybki skok do diagnostyki, statusy sprzętowe i pierścienie zajętości woluminów. Bez zmian mechanizmu odzyskiwania, niepotwierdzone wyniki nadal opisane jako takie. Test UI selekcji i ukrywania miniatur. Nie skonfigurowano stałego podpisu APK.
+
+Poprawka testu natywnego WebView2: sprawdza widoczne ostrzeżenie, zablokowany przycisk akceptacji, wykonuje kliknięcie checkboxa i akceptacji, czeka na ekran główny. Akceptacja testowa przechowywana w pamięci, nie zapisuje zgody użytkownika do rejestru. Liczenie typów odzyskiwania w jednym przebiegu zamiast wielokrotnego filtrowania.
