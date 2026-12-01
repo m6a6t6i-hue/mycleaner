@@ -106,3 +106,5 @@ assert.equal(families('KlientA/Umowa_v1.pdf','KlientB/Umowa_v2.pdf'),0);
 
 assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:11100000000},mode:'move'}]),900000000);
 assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:11100000000},mode:'delete'}]),12000000000);
+
+assert.equal(context.plannedDeleteBytes([{f:{size:900}}],[{f:{size:10800},mode:'delete'}],[{size:300}]),12000);

@@ -19,11 +19,12 @@ final class DeviceScan {
         int group=-1;
         String digest;
         JSONObject apk;
-        Item(File file){path=file;size=file.length();time=file.lastModified();}
+        final boolean versionEligible;
+        Item(File file){path=file;size=file.length();time=file.lastModified();versionEligible=VersionVault.eligible(file);}
         boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
         JSONObject json(int i)throws JSONException{
             return new JSONObject().put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
-                .put("apk",apk).put("hash",digest).put("size",size).put("time",time).put("group",group);
+                .put("apk",apk).put("versionEligible",versionEligible).put("hash",digest).put("size",size).put("time",time).put("group",group);
         }
     }
     final List<Item> items=new ArrayList<>();

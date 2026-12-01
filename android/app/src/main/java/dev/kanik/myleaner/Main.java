@@ -26,6 +26,7 @@ public final class Main extends Activity {
     private boolean darkSystem(){return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<DeviceScan.Item> files=Collections.emptyList();
+    private final Map<String,JSONObject> trashSnapshot=new LinkedHashMap<>();
     private int pending=-1, viewing=-1;
     public void onCreate(Bundle state){
         super.onCreate(state); wipe=new WipeEngine(getFilesDir());wipe.cleanStale();web=new WebView(this);setContentView(web);
@@ -77,6 +78,7 @@ public final class Main extends Activity {
                         case "versionVault": if(!allowed())throw new IOException("Brak dostępu. Rozpocznij skanowanie pamięci.");reply(n,versionVault.list(),null);break;
                         case "versionRestore": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.restore(a.getString(0)),null);break;
                         case "trashList": reply(n,trashList(),null);break;
+                        case "trashDelete": if(!allowed())throw new IOException("Brak dostępu.");reply(n,trashDelete(a.getString(0)),null);break;
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
@@ -84,32 +86,71 @@ public final class Main extends Activity {
             }catch(JSONException ignored){}
         }
     }
+    private boolean trashLocation(File f,boolean vendor)throws IOException{
+        File root=Environment.getExternalStorageDirectory().getCanonicalFile();
+        String path=f.getAbsolutePath();
+        if(!path.equals(f.getCanonicalPath())||!path.startsWith(root.getPath()+File.separator)||!f.isFile())return false;
+        String relative=path.substring(root.getPath().length()+1);
+        if(vendor&&!relative.startsWith("Android/.Trash/"))return false;
+        if(!vendor&&(relative.startsWith("Android/data/")||relative.startsWith("Android/obb/")||relative.startsWith(".myleaner-quarantine/")))return false;
+        if(f.getName().equals("is_legacy_not_exist_file")||f.getName().equals(".nomedia"))return false;
+        File current=root;
+        for(String part:relative.split("/")){
+            current=new File(current,part);
+            if(java.nio.file.Files.isSymbolicLink(current.toPath()))return false;
+        }
+        return true;
+    }
     private JSONObject trashList() throws JSONException {
         Map<String,JSONObject> rows=new LinkedHashMap<>();
-        boolean queried=false;
-        if(Build.VERSION.SDK_INT>=30) {
-            for(String volume:android.provider.MediaStore.getExternalVolumeNames(this)) {
-                Bundle query=new Bundle();
-                query.putInt(android.provider.MediaStore.QUERY_ARG_MATCH_TRASHED,android.provider.MediaStore.MATCH_ONLY);
-                try(android.database.Cursor c=getContentResolver().query(android.provider.MediaStore.Files.getContentUri(volume),
-                    new String[]{"_id","_display_name","_size","_data"},query,null)){
-                    if(c==null)continue;queried=true;
+        trashSnapshot.clear();boolean queried=false;
+        if(Build.VERSION.SDK_INT>=30&&allowed()){
+            String volume=android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY;
+            Bundle query=new Bundle();
+            query.putInt(android.provider.MediaStore.QUERY_ARG_MATCH_TRASHED,android.provider.MediaStore.MATCH_ONLY);
+            try(android.database.Cursor c=getContentResolver().query(android.provider.MediaStore.Files.getContentUri(volume),
+                new String[]{"_id","_display_name","_size","_data","is_trashed"},query,null)){
+                if(c!=null){queried=true;
                     while(c.moveToNext()){
-                        long size=c.getLong(2);String path=c.getString(3);
-                        if(size<=0||path==null||path.isEmpty())continue;
-                        rows.put(path,new JSONObject().put("name",c.getString(1)).put("path",path).put("size",size));
+                        String path=c.getString(3);if(path==null||c.getInt(4)!=1)continue;
+                        File f=new File(path);try{
+                            if(!trashLocation(f,false)||f.length()<=0||f.length()!=c.getLong(2))continue;
+                            JSONObject row=new JSONObject().put("id","media:"+c.getLong(0)).put("name",c.getString(1)).put("path",path).put("size",f.length()).put("time",f.lastModified()).put("deletable",true);
+                            rows.put(path,row);
+                        }catch(IOException ignored){}
                     }
-                }catch(Exception ignored){}
-            }
+                }
+            }catch(Exception ex){android.util.Log.w("MyleanTrash","MediaStore trash query failed",ex);}
         }
-        for(DeviceScan.Item f:files){
-            String path=f.path.getAbsolutePath();
-            if(f.size>0&&path.contains("/Android/.Trash/")&&!f.path.getName().startsWith(".")&&!f.path.getName().equals("is_legacy_not_exist_file"))
-                rows.putIfAbsent(path,new JSONObject().put("name",f.path.getName()).put("path",path).put("size",f.size));
+        for(DeviceScan.Item item:files){
+            File f=item.path;String path=f.getAbsolutePath();
+            if(item.size<=0||!path.contains("/Android/.Trash/")||f.getName().startsWith("."))continue;
+            try{
+                if(!trashLocation(f,true)||!item.unchanged()||!f.getParentFile().canWrite())continue;
+                rows.putIfAbsent(path,new JSONObject().put("id","file:"+UUID.randomUUID()).put("name",f.getName()).put("path",path).put("size",item.size).put("time",item.time).put("deletable",true));
+            }catch(IOException ignored){}
         }
+        for(JSONObject row:rows.values())trashSnapshot.put(row.getString("id"),row);
         return new JSONObject().put("rows",new JSONArray(rows.values())).put("scope",queried?
-            "Pliki kosza widoczne w MediaStore i dostępnej pamięci. Inne aplikacje mogą mieć własny, niedostępny kosz.":
-            "Tylko dostępne pliki z katalogu Android/.Trash; pozostałe kosze mogą być niedostępne.");
+            "Kosz pamięci głównej: dostępne pliki MediaStore i Android/.Trash. Prywatne kosze aplikacji mogą być niedostępne.":
+            "Dostępny katalog Android/.Trash. Inne kosze mogą być niedostępne.");
+    }
+    private long trashDelete(String id)throws Exception{
+        JSONObject row=trashSnapshot.remove(id);
+        if(row==null)throw new IOException("Wpis kosza nie należy do aktualnego skanu.");
+        File f=new File(row.getString("path"));long size=row.getLong("size");boolean vendor=id.startsWith("file:");
+        if(!trashLocation(f,vendor)||f.length()!=size||f.lastModified()!=row.getLong("time"))
+            throw new IOException("Plik kosza zmienił się albo został przywrócony.");
+        if(vendor){
+            java.nio.file.Files.delete(f.toPath());return size;
+        }
+        if(!id.startsWith("media:")||Build.VERSION.SDK_INT<30)throw new IOException("Nieznany wpis kosza.");
+        long mediaId=Long.parseLong(id.substring(6));
+        Uri uri=ContentUris.withAppendedId(android.provider.MediaStore.Files.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY),mediaId);
+        // Keep the trashed predicate on the DELETE itself, not just a previous query.
+        int count=getContentResolver().delete(uri,"is_trashed=? AND _data=? AND _size=?",new String[]{"1",f.getAbsolutePath(),Long.toString(size)});
+        if(count!=1||f.exists())throw new IOException("Android nie potwierdził usunięcia pliku z kosza.");
+        return size;
     }
     private File file(JSONArray args,int index)throws Exception {return files.get(args.getInt(index)).path;}
     private boolean allowed(){
@@ -154,7 +195,7 @@ public final class Main extends Activity {
                 DeviceScan scan=new DeviceScan(getPackageManager(),(event)->runOnUiThread(()->{
                     if(!isDestroyed())web.evaluateJavascript("window.scanProgress("+event.toString()+")",null);
                 }));
-                JSONObject result=scan.run(roots);versionVault.reset();files=scan.items;reply(n,result,null);
+                JSONObject result=scan.run(roots);versionVault.reset();trashSnapshot.clear();files=scan.items;reply(n,result,null);
             }catch(Exception ex){reply(n,null,"Skan przerwany: "+ex.getMessage());}
             finally{runOnUiThread(()->pending=-1);}
         });

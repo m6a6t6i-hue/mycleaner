@@ -61,13 +61,21 @@ final class VersionVault {
         readStable(f,(bytes,n)->md.update(bytes,0,n));
         return Base64.encodeToString(md.digest(),Base64.NO_WRAP);
     }
-    static void validatePair(DeviceScan.Item target,DeviceScan.Item keep)throws Exception{
-        if(target==keep||target.size<=0||keep.size<=0||!FORMATS.contains(ext(target.path))||!ext(target.path).equals(ext(keep.path)))throw new IOException("Wybierz dwie różne wersje tego samego typu.");
-        CleanupEngine.validatePath(target.path);CleanupEngine.validatePath(keep.path);
-        for(File path:Arrays.asList(target.path,keep.path))for(File p=path.getParentFile();p!=null&&!p.equals(Environment.getExternalStorageDirectory().getCanonicalFile());p=p.getParentFile()){
+    static void validateLocation(File path)throws IOException{
+        CleanupEngine.validatePath(path);
+        for(File p=path.getParentFile();p!=null&&!p.equals(Environment.getExternalStorageDirectory().getCanonicalFile());p=p.getParentFile()){
             for(String marker:Arrays.asList(".git","package.json","settings.gradle","settings.gradle.kts","pyproject.toml","ProjectSettings",".svn"))
                 if(new File(p,marker).exists())throw new IOException("Chroniony katalog projektu.");
         }
+    }
+    static boolean eligible(File path){
+        if(!FORMATS.contains(ext(path)))return false;
+        try{validateLocation(path);return path.isFile()&&path.getParentFile().canWrite();}catch(Exception ex){return false;}
+    }
+    static void validatePair(DeviceScan.Item target,DeviceScan.Item keep)throws Exception{
+        if(target==keep||target.size<=0||keep.size<=0||!FORMATS.contains(ext(target.path))||!ext(target.path).equals(ext(keep.path)))throw new IOException("Wybierz dwie różne wersje tego samego typu.");
+        CleanupEngine.validatePath(target.path);CleanupEngine.validatePath(keep.path);
+        validateLocation(target.path);validateLocation(keep.path);
         if(ext(target.path).equals("apk")&&target.apk!=null&&keep.apk!=null&&
            (!target.apk.optString("id").equals(keep.apk.optString("id"))||!target.apk.optString("abis").equals(keep.apk.optString("abis"))))
             throw new IOException("Różne aplikacje lub architektury APK.");

@@ -209,14 +209,20 @@ for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrol
     find("Obejrzano",tap=True)
 print("Photo and document previews opened and returned to results.")
 
-# Execute real cleanup only on the emulator's own generated fixture.
+# Select reversible quarantine for the old version, then run one combined operation.
 find("Wróć",tap=True,exact=True)
 find("Sprzątanie",tap=True)
+find("Wersje",tap=True,exact=True,scroll=True)
+find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
+find("Wybrana wersja do zachowania",exact=True)
+find("W planie trwałego usunięcia",scroll=True)
+find("Do kwarantanny",tap=True,exact=True,scroll=True)
+find("W planie kwarantanny",scroll=True)
+find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
-find("Potwierdź sprzątanie")
-find("Usuń wybrane kopie",tap=True,scroll=True)
-find("Sprzątanie zakończone")
-find("Usunięte pliki: 1 / 1")
+find("Potwierdzam sprzątanie",tap=True,scroll=True)
+find("Usunięte pliki: 1 / 1",scroll=True)
+find("W kwarantannie: 1 / 1",scroll=True)
 paths=["/data/media/0/Documents/QA/scan-proof-A.bin","/data/media/0/Download/QA/scan-proof-B.bin"]
 survivors=[]
 for p in paths:
@@ -227,22 +233,7 @@ for p in paths:
         pass
 assert len(survivors)==1, survivors
 import hashlib
-expected=hashlib.sha256(b"duplicate fixture"*65536).hexdigest()
-assert adb("shell","sha256sum",survivors[0]).split()[0]==expected
-print("Cleanup removed one fixture, and the retained file matches the original hash.")
-
-# Version quarantine and non-overwriting restore, against emulator fixtures only.
-find("Wróć do wyników",tap=True,scroll=True)
-find("Wersje",tap=True,exact=True,scroll=True)
-# The mobile action bar now has its own layout row, outside the scroll area.
-find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
-find("Wybrana wersja do zachowania",exact=True)
-find("Do kwarantanny",tap=True,exact=True,scroll=True)
-find("Dodaj do planu",tap=True,scroll=True)
-find("Wróć do sprzątania",tap=True,scroll=True)
-find("Wykonaj sprzątanie",tap=True,scroll=True)
-find("Potwierdzam sprzątanie",tap=True,scroll=True)
-find("W kwarantannie: 1 / 1",scroll=True)
+assert adb("shell","sha256sum",survivors[0]).split()[0]==hashlib.sha256(b"duplicate fixture"*65536).hexdigest()
 oldpath="/data/media/0/Documents/QA/qa-story-v1.txt"
 newpath="/data/media/0/Documents/QA/qa-story-v2.txt"
 assert adb("shell","cat",newpath).strip()=="New version unique text"
@@ -273,27 +264,28 @@ assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 print("Version quarantine and restore preserve both unique contents.")
 
-# Now explicitly delete the restored old revision; the new revision must survive.
+# Default plan must delete the old revision and empty the available trash in one operation.
+trashpath="/data/media/0/Android/.Trash/QA/trash-proof.txt"
+with tempfile.TemporaryDirectory() as folder:
+    trashfixture=Path(folder)/"trash-proof.txt"
+    trashfixture.write_text("Trash fixture",encoding="utf8")
+    seed(trashfixture,"Android/.Trash","trash-proof.txt")
 find("Wróć",tap=True,exact=True)
 find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie",tap=True)
-find("Wersje",tap=True,exact=True,scroll=True)
-find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
-find("Usuń trwale…",tap=True,exact=True,scroll=True)
-find("Dodaj do planu",tap=True,scroll=True)
-find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
 find("Usunięte wersje: 1 / 1",scroll=True)
-try:
-    adb("shell","ls",oldpath)
-except subprocess.CalledProcessError:
-    pass
-else:
-    raise AssertionError("Explicitly selected old version still exists")
+find("Usunięte z kosza: 1 / 1",scroll=True)
+for path in [oldpath,trashpath]:
+    try:
+        adb("shell","ls",path)
+    except subprocess.CalledProcessError:
+        pass
+    else:
+        raise AssertionError("Selected file still exists: "+path)
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
-find("Wróć do wyników",tap=True,scroll=True)
-find("Do zwolnienia po wykonaniu planu")
-find("Wersje",tap=True,exact=True,scroll=True)
-find("Brak grup wersji.",scroll=True)
-print("Explicit deletion removed only the reviewed old version and refreshed the results.")
+find("Gotowe",tap=True,exact=True,scroll=True)
+find("Sprzątanie",tap=True)
+find("Rozpocznij skanowanie")
+print("Default cleanup deleted old version and trash, retained latest and reset results.")
