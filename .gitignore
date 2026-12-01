@@ -1,0 +1,19 @@
+# Signing material and credentials (never commit)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*mylean*secrets*.txt
+.env
+.env.*
+!.env.example
+local.properties
+*.user
+*.suo
+.gradle/
+**/build/
+**/bin/
+**/obj/
+out/
+screens/
+node_modules/

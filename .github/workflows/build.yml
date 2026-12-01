@@ -32,10 +32,35 @@ jobs:
         run: |
           $test = Start-Process -FilePath ".\out\Myleaner.exe" -ArgumentList '--ui-test' -Wait -PassThru
           if ($test.ExitCode -ne 0) { throw "UI test failed: $($test.ExitCode)" }
+      - name: Collect distribution license notices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/licenses | Out-Null
+          Copy-Item LICENSE,THIRD-PARTY-NOTICES.md out/licenses/
+          $assets = Get-Content windows/obj/project.assets.json -Raw | ConvertFrom-Json
+          $ids = @('microsoft.netcore.app.runtime.win-x64','microsoft.windowsdesktop.app.runtime.win-x64','microsoft.web.webview2')
+          foreach ($root in $assets.packageFolders.PSObject.Properties.Name) {
+            foreach ($id in $ids) {
+              $dir = Join-Path $root $id
+              if (!(Test-Path $dir)) { continue }
+              foreach ($v in Get-ChildItem $dir -Directory) {
+                $destination = Join-Path out/licenses "$id-$($v.Name)"
+                $legal = Get-ChildItem $v.FullName -Recurse -File | Where-Object { $_.Name -match '^(license|licence|third.party.notices|notice|redist)([._ -].*|$)' -and $_.Extension -in @('.txt','.md','.html','.htm','') }
+                foreach ($f in $legal) {
+                  $relative = $f.FullName.Substring($v.FullName.Length).TrimStart('\','/')
+                  $target = Join-Path $destination $relative
+                  New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+                  Copy-Item $f.FullName $target -Force
+                }
+              }
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: Myleaner-Windows-x64
-          path: out/Myleaner.exe
+          path: |
+            out/Myleaner.exe
+            out/licenses/
   android:
     runs-on: ubuntu-latest
     outputs:
@@ -106,10 +131,14 @@ jobs:
             actual=$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
             [[ "${actual,,}" == "${CERT_SHA256,,}" ]] || { echo "::error::APK signing certificate mismatch"; exit 1; }
           fi
+      - name: Stage Android distribution
+        run: |
+          mkdir -p android-dist
+          cp android/app/build/outputs/apk/debug/app-debug.apk LICENSE THIRD-PARTY-NOTICES.md android-dist/
       - uses: actions/upload-artifact@v4
         with:
           name: Myleaner-Android
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android-dist/
   release:
     if: github.ref == 'refs/heads/main' && needs.android.outputs.stable_signing == 'true'
     needs: [windows, android, layout]
@@ -126,5 +155,6 @@ jobs:
         run: |
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
           mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
-          sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe > SHA256SUMS.txt
-          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (debuggable test APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt
+          (cd builds/Myleaner-Windows-x64 && zip -r "$GITHUB_WORKSPACE/Myleaner-Licenses.zip" licenses)
+          sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe Myleaner-Licenses.zip > SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (debuggable test APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt
