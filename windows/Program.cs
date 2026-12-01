@@ -235,7 +235,7 @@ class Window:Form
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
         FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();cleaning?.Cancel();benchmarking?.Cancel();};
-        Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
+        Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1280;Height=840;MinimumSize=new System.Drawing.Size(720,520);Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
             await view.EnsureCoreWebView2Async();
