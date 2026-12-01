@@ -60,7 +60,7 @@ public final class PreviewActivity extends Activity {
     }
     void ui(Runnable action){runOnUiThread(()->{if(!isFinishing()&&!closed)action.run();});}
     void button(String name,Runnable action){Button b=new Button(this);b.setText(LocaleText.t(this,name));tools.addView(b);b.setOnClickListener(v->action.run());}
-    void image(Bitmap bm,String label){body.removeAllViews();ImageView view=new ImageView(this);view.setContentDescription(label);view.setScaleType(ImageView.ScaleType.FIT_CENTER);view.setImageBitmap(bm);body.addView(view,new FrameLayout.LayoutParams(-1,-1));info.setText(LocaleText.t(this,label));reviewed.setEnabled(true);}
+    void image(Bitmap bm,String label){body.removeAllViews();ImageView view=new ImageView(this);view.setContentDescription(LocaleText.t(this,label));view.setScaleType(ImageView.ScaleType.FIT_CENTER);view.setImageBitmap(bm);body.addView(view,new FrameLayout.LayoutParams(-1,-1));info.setText(LocaleText.t(this,label));reviewed.setEnabled(true);}
     void page(int index){
         if(index<0||index>=pages)return;current=index;
         int width=Math.max(900,Math.min(1800,getResources().getDisplayMetrics().widthPixels*2));
