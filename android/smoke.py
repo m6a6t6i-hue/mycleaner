@@ -270,13 +270,27 @@ with tempfile.TemporaryDirectory() as folder:
     trashfixture=Path(folder)/"trash-proof.txt"
     trashfixture.write_text("Trash fixture",encoding="utf8")
     seed(trashfixture,"Android/.Trash","trash-proof.txt")
+    duplicate=Path(folder)/"combined-copy.bin"
+    duplicate.write_bytes(b"combined cleanup fixture"*4096)
+    seed(duplicate,"Documents","combined-A.bin")
+    seed(duplicate,"Download","combined-B.bin")
 find("Wróć",tap=True,exact=True)
 find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie",tap=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
+find("Usunięte pliki: 1 / 1",scroll=True)
 find("Usunięte wersje: 1 / 1",scroll=True)
 find("Usunięte z kosza: 1 / 1",scroll=True)
+combined_survivors=[]
+for path in ["/data/media/0/Documents/QA/combined-A.bin","/data/media/0/Download/QA/combined-B.bin"]:
+    try:
+        adb("shell","ls",path)
+        combined_survivors.append(path)
+    except subprocess.CalledProcessError:
+        pass
+assert len(combined_survivors)==1,combined_survivors
+assert adb("shell","sha256sum",combined_survivors[0]).split()[0]==hashlib.sha256(b"combined cleanup fixture"*4096).hexdigest()
 for path in [oldpath,trashpath]:
     try:
         adb("shell","ls",path)

@@ -382,7 +382,7 @@ function phoneVersionDetail(g,host){
 }
 const reviewSteps=new Map(),copyChecked=new Set();
 function simpleVersionDetail(g,host){
- const key=g[0].id,preferred=decisions.has(key)?decisions.get(key):numericKeeper(g);
+ const key=g[0].id,preferred=decisions.has(key)?decisions.get(key):numericKeeper(g),plannedVersions=android?new Map(validVersionQueue().map(v=>[v.f.id,v])):new Map();
  el('h2',familyTitle(g),host);
  const summary=card(host);el('b',preferred?'Wybrana wersja do zachowania':'Zachowaj wszystkie',summary);if(preferred){fileLabel(summary,preferred);if(preferred.apk)el('small','Wersja '+shortVersion(preferred)+' · '+preferred.apk.id,summary)}
  el('p',android?'Domyślnie zachowujemy najnowszą rozpoznaną wersję, pozostałe są przeznaczone do usunięcia. Możesz zmienić każdą decyzję.':'Pozostałe wersje możesz przejrzeć poniżej.',summary);
@@ -394,8 +394,9 @@ function simpleVersionDetail(g,host){
  for(const f of order){const p=card(listing);const row=el('div',null,p,'row');const c=el('input',null,row);c.type='checkbox';c.checked=selected.has(f.id);c.setAttribute('aria-label','Porównaj '+base(f.path));c.onchange=()=>{if(c.checked){if(selected.size>=2){c.checked=false;return}selected.add(f.id)}else selected.delete(f.id);cmp.textContent='Porównaj wybrane ('+selected.size+'/2)';cmp.disabled=selected.size!==2};fileLabel(row,f);
  const actions=el('div',null,p,'buttons');viewer(actions,f);if(preferred?.id===f.id)el('b','Zachowaj',actions,'pair-label');else button(actions,'Wskaż do zachowania',()=>{decisions.set(key,f);for(const item of g)versionQueue.delete(item.id);getReview(g).finished=true;render()});
  if(android&&canQueueVersion(f,preferred)){
-  const planned=validVersionQueue().find(v=>v.f.id===f.id),override=versionQueue.get(f.id);
-  el('small',planned?.mode==='move'?'W planie kwarantanny':planned?'W planie trwałego usunięcia':'Zachowaj',actions);
+  const planned=plannedVersions.get(f.id),override=versionQueue.get(f.id);
+  const exact=duplicates.some(c=>c.includes(f)&&c.some(x=>x!==f));
+  el('small',planned?.mode==='move'?'W planie kwarantanny':planned?'W planie trwałego usunięcia':exact&&!override?'Sprawdź decyzję w kopiach':'Zachowaj',actions);
   if(planned)button(actions,'Nie usuwaj',()=>{versionQueue.set(f.id,{f,k:preferred,mode:'keep'});render()});
   else button(actions,'Usuń trwale…',()=>{versionQueue.set(f.id,{f,k:preferred,mode:'delete'});render()});
   if(planned?.mode!=='move')button(actions,'Do kwarantanny',()=>{versionQueue.set(f.id,{f,k:preferred,mode:'move'});render()});
@@ -604,8 +605,8 @@ function cleanupOverview(){
  const part=el('div',null,p,'recommendation-part');el('b',variantName(g)+' · '+g.length+' plików',part);
  const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep){fileMeta(k,keep);if(keep.apk)el('small','Wersja '+shortVersion(keep)+' · '+keep.apk.id,k)}
  el('small',decisions.has(g[0].id)?'Twój wybór.':r.reason,part);
- const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);el('p',keep?'Starsze lub pozostałe wersje · '+fmt(saving):'Brak rekomendacji usunięcia.',part);
- if(android){const queued=versions.filter(v=>g.some(f=>f.id===v.f.id));el('p',queued.length?'Do usunięcia: '+fmt(queued.filter(v=>v.mode==='delete').reduce((n,v)=>n+v.f.size,0))+' · Kwarantanna: '+queued.filter(v=>v.mode!=='delete').length:'Przejrzyj wersje, aby wybrać pliki do usunięcia lub kwarantanny.',part,'action-note')}
+ const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);if(!android)el('p',keep?'Starsze lub pozostałe wersje · '+fmt(saving):'Brak rekomendacji usunięcia.',part);
+ if(android){const queued=versions.filter(v=>g.some(f=>f.id===v.f.id));el('p',queued.length?'Do usunięcia: '+queued.filter(v=>v.mode==='delete').length+' · '+fmt(queued.filter(v=>v.mode==='delete').reduce((n,v)=>n+v.f.size,0))+(queued.some(v=>v.mode==='move')?' · Kwarantanna: '+queued.filter(v=>v.mode==='move').length:''):'Brak wersji do usunięcia.',part,'action-note')}
  const copies=nested.get(g)||[];
  if(copies.length){const details=el('details',null,part);el('summary','Identyczne kopie · '+fmt(copyBytes(copies)),details);
  details.ontoggle=()=>{if(details.open&&!details.dataset.ready){for(const c of copies)drawCopies(details,c);details.dataset.ready='1'}}}
