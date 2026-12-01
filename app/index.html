@@ -765,14 +765,50 @@ async function runWindowsBenchmark(amount){
  benchmarkListener=e=>{bar.value=e.done;status.textContent=e.phase+' · '+fmt(e.done)+' / '+fmt(e.total)};
  try{const r=await rpc('benchmarkStart',amount);host.replaceChildren();if(!r){locked=false;render();return}await recordHistory('benchmark',r.written,1,r.cancelled?'cancelled':r.partial?'partial':'ok');showBenchmarkResult(host,r,()=>jump('Stan dysku'))}catch(e){host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć',()=>jump('Stan dysku'))}finally{benchmarkListener=null;locked=false}
 }
+function drawDiskHealth(host){
+ const p=card(host);el('h2','Kondycja nośników',p);el('p',android?'Dostępność pamięci i kart SD. SMART i temperatura pamięci flash nie są dostępne przez publiczne API Androida.':'Parametry raportowane przez sterownik dysku. Zakres zależy od nośnika i kontrolera.',p);
+ const results=el('div',null,p),refresh=button(p,'Sprawdź kondycję',async()=>{locked=true;refresh.disabled=true;results.replaceChildren();el('p','Odczyt parametrów…',results);try{const r=await rpc('diskHealth');if(!p.isConnected)return;results.replaceChildren();renderDiskHealth(results,r);refresh.textContent='Odśwież parametry'}catch(e){results.replaceChildren();el('p',e.message,results,'warn')}finally{locked=false;refresh.disabled=false}},'secondary-action');
+}
+function renderDiskHealth(host,r){
+ const row=(parent,name,value)=>{const a=el('div',null,parent,'row');el('span',name,a);el('b',value??'Brak danych',a)};
+ const val=(v,unit='')=>v===null||v===undefined?'Brak danych':String(v)+unit;
+ if(r.error)el('p',r.error,host,'warn');
+ if(!android){
+  el('h3','Nośniki fizyczne',host);
+  if(!r.physical?.length)el('p','Brak danych o nośnikach fizycznych.',host);
+  for(const d of r.physical||[]){
+   const block=el('div',null,host,'recommendation-part');el('b',d.name,block);
+   el('small',[d.media,d.bus,d.size>0?fmt(d.size):''].filter(Boolean).join(' · '),block);
+   const statuses={Healthy:'Dobry',Warning:'Ostrzeżenie',Unhealthy:'Nieprawidłowy',Unknown:'Nieznany'};
+   row(block,'Kondycja wg Windows',statuses[d.health]||d.health||'Brak danych');row(block,'Stan operacyjny',d.operational||'Brak danych');
+   row(block,'Temperatura',val(d.temperature,' °C'));row(block,'Najwyższa raportowana temperatura',val(d.temperatureMax,' °C'));
+   row(block,'Zużycie wg sterownika',val(d.wear,'%'));row(block,'Czas pracy',val(d.hours,' h'));
+   row(block,'Nieskorygowane błędy odczytu',val(d.readErrors));row(block,'Nieskorygowane błędy zapisu',val(d.writeErrors));
+   if(!d.counters)el('small','Sterownik nie udostępnił liczników niezawodności.',block);
+   if(d.health==='Warning'||d.health==='Unhealthy'||Number(d.readErrors)>0||Number(d.writeErrors)>0||d.wear>=100)el('p','Sprawdź nośnik i wykonaj kopię zapasową ważnych danych.',block,'warn');
+  }
+  el('p','To liczniki systemowe, nie pełna tabela surowych atrybutów SMART. Sterownik może zwracać wartości domyślne, w tym 0. Dobry stan nie gwarantuje braku awarii.',host);
+ }
+ el('h3',android?'Woluminy pamięci':'Woluminy logiczne',host);
+ const states={mounted:'Dostępny',mounted_ro:'Tylko do odczytu',unmounted:'Odłączony',removed:'Usunięty',bad_removal:'Nieprawidłowo odłączony',checking:'Sprawdzanie',ejecting:'Wysuwanie',unmountable:'Nie można zamontować',unavailable:'Niedostępny'};
+ for(const v of r.volumes||[]){
+  const block=el('div',null,host,'recommendation-part');el('b',v.name,block);el('small',[v.format,v.removable?'Wymienny':'Niewymienny',v.emulated?'Emulowany':''].filter(Boolean).join(' · '),block);
+  row(block,'Stan',states[v.state]||v.state||'Brak danych');
+  if(Number.isFinite(v.total)&&v.total>0&&Number.isFinite(v.free)&&v.free>=0&&v.free<=v.total){row(block,'Pojemność',fmt(v.total));row(block,'Wolne miejsce',fmt(v.free));const bar=el('div',null,block,'diskbar');el('span',null,bar).style.width=(100*(v.total-v.free)/v.total)+'%'}
+  else row(block,'Pojemność','Brak danych');
+ }
+ if(!r.volumes?.length)el('p','Brak dostępnych woluminów.',host);
+ if(android)el('p','Temperatura, zużycie i błędy sprzętowe: brak dostępu bez specjalistycznych uprawnień. Zapełnienie pamięci nie jest wskaźnikiem zużycia sprzętu.',host);
+ if(Number.isFinite(r.at))el('small','Odczyt: '+new Date(r.at).toLocaleString('pl-PL')+' · '+(r.source||''),host);
+}
 async function diskOverview(){
  const host=by('body'),p=card();el('h2','Pojemność nośnika',p);try{const c=await rpc('capacity');if(!p.isConnected)return;el('b',c.label,p);el('p',fmt(c.total-c.free)+' zajęte · '+fmt(c.free)+' wolne · '+fmt(c.total)+' łącznie',p);const bar=el('div',null,p,'diskbar');el('span',null,bar).style.width=Math.max(0,Math.min(100,(c.total-c.free)/Math.max(1,c.total)*100))+'%'}catch(e){el('p',e.message,p)}
- if(!p.isConnected)return;drawBenchmark(host);button(host,state?'Odśwież analizę':'Analizuj zawartość',scan,'primary');if(!state){el('p','Sprawdź, które pliki i katalogi zajmują najwięcej miejsca.',host);renderHistory(host);return}
+ if(!p.isConnected)return;drawBenchmark(host);drawDiskHealth(host);button(host,state?'Odśwież analizę':'Analizuj zawartość',scan,'primary');if(!state){el('p','Sprawdź, które pliki i katalogi zajmują najwięcej miejsca.',host);renderHistory(host);return}
  button(host,'Znajdź plik do podglądu',()=>phonePicker(null,f=>rpc('view',f.id,'scan')),'secondary-action');
  const total=state.files.reduce((a,f)=>a+f.size,0);const stats=card();el('h2','Kategorie danych w zakresie skanu',stats);el('p',fmt(total)+' · '+state.files.length+' plików · pominięto '+state.skipped,stats);for(const g of group(state.files,categoryOf).sort((a,b)=>b.reduce((n,f)=>n+f.size,0)-a.reduce((n,f)=>n+f.size,0))){const n=g.reduce((a,f)=>a+f.size,0);el('p',categoryOf(g[0])+' · '+fmt(n),stats);const b=el('div',null,stats,'diskbar');el('span',null,b).style.width=n/Math.max(1,total)*100+'%'}
  renderDiskMap(host,diskTree(state.files,state.root));
  const files=card();el('h2','Największe pliki',files);for(const f of [...state.files].sort((a,b)=>b.size-a.size).slice(0,50)){const row=el('div',null,files,'row');fileMeta(row,f);viewer(row,f)}
- const health=card();el('h2','Parametry fizyczne',health);el('p','SMART, temperatura i zużycie: brak potwierdzonych danych z nośnika.',health);renderHistory(host)
+ renderHistory(host)
 }
 async function recoveryOverview(){
  const host=by('body');if(android){const p=card();el('h2','Odzyskiwanie usuniętych plików',p);el('p','Przeszukaj dostępny kosz, zachowane kopie zapasowe i miniatury. Trwale usuniętych bloków pamięci wewnętrznej bez roota nie można odczytać.',p,'warn');button(p,'Skanuj w poszukiwaniu danych',()=>androidOperation('recoveryScan',()=>rpc('recoveryScan')),'primary');const q=card(host);el('h2','Obraz karty SD / dysku',q);el('p','Analiza obrazu RAW (.img, .dd, .raw). Odnajduje ciągłe JPEG, PNG i WAV, także istniejące pliki. Do zapisu wymagany inny lokalny nośnik.',q);button(q,'Wybierz obraz RAW',()=>androidOperation('recoveryImageScan',()=>rpc('recoveryImageScan')),'primary');return}

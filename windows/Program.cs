@@ -27,6 +27,7 @@ static class Program
                 if(File.Exists(p)||File.ReadAllText(q)!="fixture")return 2;
                 using(var stream=Native.OpenForMove(q))Native.DeleteChecked(stream);
                 if(File.Exists(q))return 3;
+                int diagnostics=DiskHealth.SelfTest();if(diagnostics!=0)return diagnostics;
                 int benchmark=BenchmarkEngine.SelfTest(temp.FullName);return benchmark==0?WindowsCleanup.SelfTest():benchmark;
             }finally{temp.Delete(true);}
         }
@@ -282,6 +283,7 @@ class Window:Form
                     using var token=new CancellationTokenSource();benchmarking=token;
                     try{result=await Task.Run(()=>BenchmarkEngine.Run(dlg.SelectedPath,int.Parse(args[0]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.benchmarkProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{benchmarking=null;}
                 }
+                else if(op=="diskHealth")result=await Task.Run(()=>DiskHealth.Read());
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
                 else if(op=="scan"){cleanup.Reset();using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
