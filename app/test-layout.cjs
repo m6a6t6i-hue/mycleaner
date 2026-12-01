@@ -29,7 +29,7 @@ const {chromium}=require('playwright-core');
   assert.equal(await page.locator('.tool-grid').count(),0);
   await page.evaluate(()=>{
     const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible});
-    const a=file('a','Umowa.pdf',3400000),b=file('b','Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
+    const a=file('a',android?'/storage/emulated/0/Documents/Umowa.pdf':'Umowa.pdf',3400000),b=file('b',android?'/storage/emulated/0/Documents/Umowa (1).pdf':'Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
@@ -40,6 +40,7 @@ const {chromium}=require('playwright-core');
     assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
   }
   assert.equal(await page.locator('.section-toggle').count(),3);
+  assert.equal(await page.locator('.result-total h2').textContent(),mobile?'3,4 MB':'0 B');
   assert.equal(await page.locator('.section-list:visible').count(),0);
   await page.getByRole('button',{name:'Kopie',exact:true}).click();
   await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).waitFor();
@@ -121,6 +122,15 @@ const {chromium}=require('playwright-core');
     await page.getByRole('button',{name:'Wróć do sprzątania'}).click();
     await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
     await page.getByRole('dialog').getByText('Przenieś 1 wersji do kwarantanny',{exact:true}).waitFor();
+    await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
+    await page.evaluate(()=>{versionQueue.clear();openGroup(families[0],'Wersje')});
+    await page.getByRole('button',{name:'Usuń trwale…',exact:true}).click();
+    await page.getByRole('button',{name:'Dodaj do planu',exact:true}).click();
+    await page.getByText('W planie trwałego usunięcia',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Wróć do sprzątania'}).click();
+    assert.equal(await page.locator('.result-total h2').textContent(),'10 B');
+    await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
+    await page.getByRole('dialog').getByText('Usuń trwale 1 wersji · 10 B',{exact:true}).waitFor();
     await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
   }
   assert.deepEqual(errors,[]);

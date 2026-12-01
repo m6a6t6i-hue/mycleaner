@@ -92,6 +92,16 @@ final class VersionVault {
         readStable(f,(bytes,n)->{if(data.size()+n>65536)throw new IOException("Zbyt duży zapis kwarantanny.");data.write(bytes,0,n);});
         return new JSONObject(new String(data.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
     }
+    long deleteReviewed(List<DeviceScan.Item> files,int a,int b,String token)throws Exception{
+        String value=reviewed.remove(token);if(value==null)throw new IOException("Najpierw potwierdź wybraną wersję.");
+        String[] parts=value.split(":",4);
+        if(parts.length!=4||!parts[0].equals(Integer.toString(a))||!parts[1].equals(Integer.toString(b)))throw new IOException("Plan nie odpowiada sprawdzonym plikom.");
+        DeviceScan.Item target=files.get(a),keep=files.get(b);validatePair(target,keep);
+        if(!parts[2].equals(digest(target.path))||!parts[3].equals(digest(keep.path)))throw new IOException("Zawartość zmieniła się od sprawdzenia.");
+        validatePair(target,keep);
+        Files.delete(target.path.toPath());
+        return target.size;
+    }
     JSONObject move(List<DeviceScan.Item> files,int a,int b,String token)throws Exception{
         String value=reviewed.remove(token);if(value==null)throw new IOException("Najpierw potwierdź wybraną wersję.");
         String[] parts=value.split(":",4);

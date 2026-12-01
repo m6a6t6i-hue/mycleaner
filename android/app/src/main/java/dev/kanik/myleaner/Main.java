@@ -72,6 +72,7 @@ public final class Main extends Activity {
                         case "capacity":{File disk=Environment.getExternalStorageDirectory();
                             reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
                         case "versionReview": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.review(files,a.getInt(0),a.getInt(1)),null);break;
+                        case "versionDelete": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.deleteReviewed(files,a.getInt(0),a.getInt(1),a.getString(2)),null);break;
                         case "versionMove": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.move(files,a.getInt(0),a.getInt(1),a.getString(2)),null);break;
                         case "versionVault": if(!allowed())throw new IOException("Brak dostępu. Rozpocznij skanowanie pamięci.");reply(n,versionVault.list(),null);break;
                         case "versionRestore": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.restore(a.getString(0)),null);break;
