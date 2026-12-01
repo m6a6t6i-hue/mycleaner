@@ -55,7 +55,7 @@ final class DeviceScan {
                     if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){skipped++;continue;}
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(f.isFile()&&f.canRead()){
-                    Item i=new Item(f);items.add(i);sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
+                    Item i=new Item(f);items.add(i);if(i.size>0&&!f.getName().startsWith("."))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
                 }else skipped++;
             }
         }

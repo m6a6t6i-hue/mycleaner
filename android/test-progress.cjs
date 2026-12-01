@@ -43,3 +43,17 @@ assert.equal(families('foto_final.jpg','foto_RC1 (1).jpg'),0);
 const original={id:'a',path:'Umowa.docx'}, numbered={id:'b',path:'Umowa (1).docx'};
 assert.equal(context.nameMatches([original,numbered],[]).length,1);
 assert.equal(context.nameMatches([original,numbered],[[original,numbered]]).length,0);
+
+const f=(id,path,size=100,time=1)=>({id,path,size,time});
+assert.equal(context.duplicateGroups([[f('a','i.html',0),f('b','Movies/.thumbnails/.nomedia',0)]]).length,0);
+const jpg=[f('a','/storage/emulated/0/DCIM/14.JPG'),f('b','/storage/emulated/0/DCIM/14-Kopiuj(1).JPG'),f('c','/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/IMG.jpg')];
+assert.equal(context.duplicateChoice(jpg).keeper.id,'a');
+assert.equal(context.duplicateChoice(jpg).candidates.length,2);
+assert.equal(context.duplicateChoice(jpg).protected.length,1);
+assert.equal(context.duplicateChoice(jpg,'b').keeper.id,'b');
+const apk=[f('a','Mytify-0.18.apk'),f('b','Mytify-0.21.apk'),f('c','Mytify-0.21 (1).apk'),f('d','Mytify-final.apk')];
+const exe=[f('e','Mytify-0.20.exe'),f('f','Mytify-0.21.exe')];
+assert.equal(context.productKey(apk),context.productKey(exe));
+assert.equal(context.numericRecommendation(apk,[[apk[1],apk[2]]]).keeper.id,'b');
+assert.equal(context.numericRecommendation(apk,[]).keeper,null);
+assert.equal(context.numericRecommendation(exe,[]).keeper.id,'f');
