@@ -50,7 +50,7 @@ final class RecoveryEngine {
     private static boolean isThumbnailPath(File f){
         for(File p=f;p!=null;p=p.getParentFile()){
             String n=p.getName().toLowerCase(Locale.ROOT);
-            if(n.equals(".thumbnails")||n.equals("thumbnails")||n.equals(".thumbs")||n.equals("hlthumbs"))return true;
+            if(n.equals(".thumbnails")||n.equals("thumbnails")||n.equals(".thumbs")||n.equals("hlthumbs")||n.equals(".hlthumbs")||n.equals("thumbs"))return true;
         }
         return false;
     }

@@ -117,3 +117,8 @@ assert.equal(context.plannedDeleteBytes([],[],[],[{size:512}]),512);
 assert.deepEqual(Array.from(context.wipePatterns('three',1)),['zero','one','random']);
 assert.equal(context.wipePatterns('seven',1).length,7);
 assert.deepEqual(Array.from(context.wipePatterns('custom',3,['alt55','altaa'])),['alt55','altaa','random']);
+
+vm.runInContext("disabledCleanupCategories.add('trash')",context);
+assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,0);
+vm.runInContext("disabledCleanupCategories.clear()",context);
+assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,1);

@@ -40,6 +40,14 @@ const {chromium}=require('playwright-core');
     assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
   }
   assert.equal(await page.locator('.section-toggle').count(),4);assert.equal(await page.locator('.cleanup-chart span').count(),2);
+  await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kopie',exact:true}).uncheck();
+  await page.waitForFunction(()=>document.querySelector('.result-total h2')?.textContent==='2 KB');
+  assert.equal(await page.evaluate(()=>androidCopyPlan(cleanupEstimates(families,duplicates,trashRows)).length),0);
+  await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kopie',exact:true}).check();
+  await page.waitForFunction(()=>document.querySelector('.result-total h2')?.textContent==='3,4 MB');
+  await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kosz',exact:true}).uncheck();
+  assert.equal(await page.evaluate(()=>androidTrashPlan(trashRows).length),0);
+  await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kosz',exact:true}).check();
   assert.equal(await page.locator('.result-total h2').textContent(),'3,4 MB');
   assert.equal(await page.locator('.section-list:visible').count(),0);
   await page.getByRole('button',{name:'Kopie',exact:true}).click();
