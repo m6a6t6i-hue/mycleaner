@@ -13,7 +13,7 @@ PKG = "dev.kanik.myleaner"
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=90)
 
-def find(label, tap=False, seconds=90):
+def find(label, tap=False, seconds=90, exact=False):
     stop = time.monotonic() + seconds
     while time.monotonic() < stop:
         try:
@@ -22,7 +22,9 @@ def find(label, tap=False, seconds=90):
         except (subprocess.SubprocessError, ET.ParseError):
             continue
         for node in root.iter("node"):
-            if label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
+            if exact and label.casefold() not in [node.get("text","").casefold(),node.get("content-desc","").casefold()]:
+                continue
+            if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
             if tap:
                 # WebView also exposes container nodes with the text of every descendant.
@@ -102,7 +104,8 @@ with tempfile.TemporaryDirectory() as folder:
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
-find("Skanuj całą pamięć",tap=True)
+find("Sprzątanie",tap=True)
+find("Rozpocznij skanowanie",tap=True)
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
         break
@@ -111,17 +114,13 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
-find("Kopie",tap=True)
-# Open the group before reviewing its locations.
-try:
-    find("scan-proof-A.bin",tap=True,seconds=5)
-except RuntimeError:
-    find("scan-proof-B.bin",tap=True)
+find("Zobacz wszystkie kopie: scan-proof",tap=True)
 find("scan-proof-A.bin")
 find("scan-proof-B.bin")
 print("One scan found byte-identical files in Documents and Download.")
 
-find("Przegląd",tap=True)
+find("Wróć do sprzątania",tap=True)
+find("Wróć",tap=True,exact=True)
 # Use the new main-menu tile directly instead of swiping to a legacy result tile.
 find("Stan dysku",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:

@@ -158,7 +158,7 @@ class Window:Form
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
         FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();};
-        Text="Myleaner"; Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
+        Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
             await view.EnsureCoreWebView2Async();
@@ -187,7 +187,7 @@ class Window:Form
             };
             if(smoke)view.CoreWebView2.NavigationCompleted+=async (_,e)=>{
                 if(!e.IsSuccess)return;
-                var ok=await view.ExecuteScriptAsync("document.querySelector('#title')?.textContent === 'Przegląd' && document.querySelector('#body button')?.textContent === 'Wybierz folder do analizy'");
+                var ok=await view.ExecuteScriptAsync("document.querySelectorAll('.tool-tile').length === 4 && !document.querySelector('#nav') && !document.querySelector('.scan-action')");
                 Result=ok=="true"&&PreviewWindow.CheckImage(this)?0:5;Close();
             };
             using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());

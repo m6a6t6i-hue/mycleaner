@@ -17,49 +17,57 @@ const {chromium}=require('playwright-core');
   await page.goto('file://'+process.cwd()+'/app/index.html');
   await page.getByText('91 GB',{exact:true}).waitFor();
   assert.equal(await page.locator('.tool-tile').count(),4);
+  assert.equal(await page.locator('#nav,.scan-action,.results-grid').count(),0);
+  assert.equal(await page.locator('#homeBack').isVisible(),false);
   await page.locator('#themePicker').selectOption('dark');assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
   await page.screenshot({path:'screens/'+name+'-dark.png'});
   await page.locator('#themePicker').selectOption('light');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  await page.screenshot({path:'screens/'+name+'-przeglad.png'});
+  await page.locator('.tool-grid').getByRole('button',{name:/Sprzątanie/}).click();
+  await page.getByRole('button',{name:mobile?'Rozpocznij skanowanie':'Wybierz folder do analizy',exact:true}).waitFor();
+  assert.equal(await page.locator('.tool-grid').count(),0);
   await page.evaluate(()=>{
     const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible});
     const a=file('a','Umowa.pdf',3400000),b=file('b','Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
-  await page.getByText('91 GB',{exact:true}).waitFor();
-  await page.screenshot({path:'screens/'+name+'-przeglad.png'});
-  // Both entry points must preserve arbitrary file search and native preview.
-  for(const entry of [/Stan dysku/,/^Zajętość/]){
-    const target=entry.source.startsWith('^')?page.locator('.results-grid').getByRole('button',{name:entry}):page.locator('.tool-grid').getByRole('button',{name:entry});
-    await target.click();
-    await page.getByRole('button',{name:'Znajdź plik do podglądu',exact:true}).click();
-    await page.getByRole('searchbox',{name:'Szukaj nazwy lub ścieżki'}).fill('Umowa_final');
-    await page.getByRole('dialog').getByRole('button',{name:/Umowa_final.docx/}).click();
-    assert.equal(await page.getByRole('dialog').count(),0);
-    await page.locator('aside button').filter({hasText:'Przegląd'}).click();
-    await page.getByText('91 GB',{exact:true}).waitFor();
-  }
-  await page.getByRole('button',{name:/Identyczne kopie/}).click();
-  if(mobile)await page.locator('.group-link').first().click();
+  await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).waitFor();
+  await page.screenshot({path:'screens/'+name+'-sprzatanie.png'});
+  await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).click();
   await page.locator('.location').first().waitFor();assert.equal(await page.locator('.location').count(),2);
   await page.screenshot({path:'screens/'+name+'-kopie.png'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'layout exceeds '+name+' viewport');
   if(!mobile){
-    await page.getByRole('button',{name:/Sprawdź plan/}).click();const confirm=page.getByRole('button',{name:/Potwierdzam · Przenieś/});assert.equal(await confirm.isDisabled(),true);
+    await page.getByRole('button',{name:'Sprawdź wybrane pliki'}).click();const confirm=page.getByRole('button',{name:/Potwierdzam · Przenieś/});assert.equal(await confirm.isDisabled(),true);
     await page.getByRole('dialog').getByRole('button',{name:'Podgląd Umowa (1).pdf',exact:true}).click();
     await page.waitForFunction(()=>Array.from(document.querySelectorAll('dialog button')).some(b=>b.textContent.startsWith('Potwierdzam')&&!b.disabled));
     await page.getByRole('button',{name:'Zamknij',exact:true}).click();
-  }else{await page.evaluate(()=>window.goBack());await page.locator('.group-link').first().waitFor();}
-  await page.locator('aside button').filter({hasText:'Wersje'}).click();if(mobile)await page.locator('.group-link').first().click();
-  await page.getByRole('button',{name:/Sprawdź różnice/}).click();
+  }
+  await page.locator('#homeBack').click();
+  await page.getByRole('button',{name:/Zobacz wszystkie wersje/}).click();
+  await page.getByRole('combobox',{name:'Sortowanie'}).selectOption('size');
+  await page.getByRole('checkbox',{name:'Porównaj Umowa_rc3.docx',exact:true}).check();
+  await page.getByRole('checkbox',{name:'Porównaj Umowa_final.docx',exact:true}).check();
+  await page.getByRole('button',{name:'Porównaj wybrane (2/2)',exact:true}).click();
   await page.getByText('Zmiana 1 z 2').waitFor();
   await page.getByRole('button',{name:'Następna zmiana ›'}).click();
   await page.getByText('Zmiana 2 z 2').waitFor();
   assert.equal(await page.getByRole('dialog').getByText('Wspólny początek',{exact:true}).count(),0);
   await page.screenshot({path:'screens/'+name+'-zmiany.png'});
-  await page.getByRole('dialog').getByRole('button',{name:/Wybieram /}).first().click();
-  await page.getByRole('button',{name:'Zatwierdź wybór'}).click();
-  await page.getByText(/Wersja główna:/).waitFor();
+  await page.getByRole('button',{name:'Zamknij',exact:true}).click();
+  await page.getByRole('button',{name:'Wskaż do zachowania',exact:true}).first().click();
+  await page.getByText('Wybrana wersja do zachowania',{exact:true}).waitFor();
   await page.screenshot({path:'screens/'+name+'-decyzja.png'});
+  await page.locator('#homeBack').click();
+  await page.locator('#homeBack').click();
+  await page.locator('.tool-grid').getByRole('button',{name:/Stan dysku/}).click();
+  await page.getByRole('button',{name:'Znajdź plik do podglądu',exact:true}).click();
+  await page.getByRole('searchbox',{name:'Szukaj nazwy lub ścieżki'}).fill('Umowa_final');
+  await page.getByRole('dialog').getByRole('button',{name:/Umowa_final.docx/}).click();
+  assert.equal(await page.getByRole('dialog').count(),0);
+  await page.locator('#homeBack').click();
+  await page.getByText('91 GB',{exact:true}).waitFor();
+  assert.equal(await page.locator('.tool-tile').count(),4);
   assert.deepEqual(errors,[]);
   await page.close();
  }

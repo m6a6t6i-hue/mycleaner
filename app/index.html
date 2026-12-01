@@ -19,7 +19,13 @@ button,select,input:not([type=checkbox]){background:var(--surface);color:var(--i
 .mobile .searchbox input,.searchbox input{background:transparent;color:var(--ink)}input[type=checkbox],progress,.mobile progress{accent-color:#1478e8}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #1478e8}
 #themePicker{margin-left:auto;max-width:145px;font-size:13px;min-height:40px;padding:5px 8px}.tool-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;max-width:850px;margin:18px 0}.tool-tile{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:132px;padding:16px;text-align:left;border-radius:12px;overflow-wrap:anywhere}.tool-tile .ui-icon{width:30px;height:30px;color:var(--teal)}.tool-tile b{font-size:16px}.tool-tile small{font-size:12px}.tool-tile.wipe .ui-icon{color:var(--danger)}.tool-tile:hover{border-color:var(--teal)}
 .keepbox{background:var(--wash);padding:10px;border-radius:8px;margin:8px 0}.keepbox strong{color:var(--good)}.sticky-actions{position:sticky;bottom:0;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}.sticky-actions span{flex:1}.sticky-actions button{min-height:48px}.diskbar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}.diskbar span{display:block;height:100%;background:#1478e8}.wipe-form label{display:block;font-weight:600;margin:12px 0 5px}.wipe-form input[type=number]{width:100%;height:44px;padding:8px;border:1px solid var(--line);border-radius:8px}.wipe-form select{width:100%;min-height:44px}.danger{background:#c73232;color:white;border:0}.danger:hover{background:#a92424}.operation-progress{width:100%;height:16px}.op-result{font-size:26px;font-weight:700;color:var(--good)}.mobile .tool-tile{min-height:135px;padding:12px}.mobile .tool-tile b{font-size:15px}.mobile #themePicker{max-width:125px}.mobile .sticky-actions{bottom:0}
-</style></head><body><header><span class="mark">M</span><b>Myleaner</b><select id="themePicker" aria-label="Motyw"><option value="system">System</option><option value="light">Jasny</option><option value="dark">Ciemny</option></select></header><aside id="nav"></aside><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
+
+/* One entry point per tool; no legacy sidebar or bottom navigation. */
+#nav{display:none!important}body.mobile{grid-template-rows:52px minmax(0,1fr)}main,body.mobile main{margin:0 auto;width:100%;max-width:980px;padding:24px 18px 24px}body:not(.mobile) main{padding:32px clamp(20px,4vw,48px)}
+#homeBack{display:flex;align-items:center;justify-content:center;min-height:44px;width:44px;padding:8px;border:0;background:transparent;color:var(--ink)}#homeBack[hidden]{display:none}
+.storage{display:block;max-width:none;padding:22px}.tool-grid{max-width:none}.tool-tile{min-height:145px}.mobile .tool-tile{min-height:142px}.tool-tile .ui-icon{width:34px;height:34px}
+.mobile main{padding-bottom:20px}.start-panel{text-align:center;padding:24px 16px}.start-panel .ui-icon{width:48px;height:48px;color:var(--teal);margin:8px}.start-panel .primary{width:100%;max-width:340px;min-height:48px}.section-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.section-top h2{margin:0}.section-top button{font-size:13px}.keepbox .file-label{margin-top:5px}.detail-files .location{flex-wrap:wrap}.detail-files .file-label{flex:1;min-width:120px}.detail-files .buttons{width:100%}.detail-files select{max-width:100%}.action-note{font-size:13px;color:var(--muted)}.mobile .plan-action{bottom:0}
+</style></head><body><header><button id="homeBack" aria-label="Wróć" hidden></button><span class="mark">M</span><b>Mylean</b><select id="themePicker" aria-label="Motyw"><option value="system">System</option><option value="light">Jasny</option><option value="dark">Ciemny</option></select></header><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
 'use strict';
 const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
 if(android)document.body.classList.add('mobile');
@@ -115,7 +121,7 @@ async function loadPhoneScan(s){
 }
 async function scan(){
  locked=true;by('msg').textContent='';by('status').textContent='Odczytywanie plików…';
- if(android)progressPanel();
+ progressPanel();
  try{
  const s=await rpc('scan');if(!s)return;
  const phoneCopies=android?await loadPhoneScan(s):[];phoneGroup=null;copyGroup=null;filterText='';state=s;viewed.clear();reviewSteps.clear();copyChecked.clear();decisions.clear();duplicates=phoneCopies;families=[];chosen.clear();
@@ -126,7 +132,7 @@ async function scan(){
  families=versionFamilies(s.files);
  }finally{clearInterval(scanTimer);locked=false;render()}
 }
-function nav(){const rail=by('nav');rail.replaceChildren();for(const t of (android?tabs.slice(0,3):tabs)){const active=t===tab||(android&&tab==='Zajętość'&&t==='Przegląd');const b=button(rail,t,()=>jump(t),active?'sel':'');b.prepend(icon(t));if(active)b.setAttribute('aria-current','page')}}
+function nav(){const back=by('homeBack');back.hidden=tab==='Przegląd';back.replaceChildren(icon('back'));back.onclick=()=>window.goBack();}
 function card(p=by('body')){return el('div',null,p,'card')}
 const viewed=new Set();
 function viewer(parent,f,vault=false,onReview){
@@ -197,6 +203,8 @@ async function compare(a,b,review=false,choice=null){
 }
 
 const paths={
+ 'brush':'M15 3l6 6-8 8-6-6z M7 11 3 15v6h6l4-4 M3 17h4 M7 21v-4',
+ 'restore':'M7 7h8a6 6 0 0 1 0 12h-2 M7 3 3 7l4 4 M3 7h10',
  'Przegląd':'M3 10 12 3l9 7M5 9v12h5v-7h4v7h5V9',
  'Wersje':'m3 7 9-4 9 4-9 4z M3 12l9 4 9-4 M3 17l9 4 9-4',
  'Kopie':'M8 8h12v13H8z M16 5V3H3v14h2',
@@ -214,13 +222,8 @@ let copyGroup=null,filterText='';
 function overview(){
  const host=by('body'),hero=el('section',null,host,'storage');const heading=el('div',null,hero,'storage-top');heading.append(icon('drive'));const label=el('b',android?'Pamięć telefonu':'Pamięć dysku',heading);
  const value=el('div',null,hero,'storage-value');const meter=el('div',null,hero,'storage-meter');const fill=el('span',null,meter);meter.hidden=true;
- const b=button(hero,scanLabel(),scan,'primary scan-action');b.prepend(icon('scan'));
  rpc('capacity').then(c=>{if(!hero.isConnected||!c||c.total<=0)return;label.textContent=c.label;el('strong',fmt(c.free),value);el('span','wolne z '+fmt(c.total),value);meter.hidden=false;fill.style.width=Math.min(100,Math.max(0,100*(1-c.free/c.total)))+'%';meter.title='Zajęte: '+fmt(c.total-c.free)}).catch(()=>{});
  toolsMenu(host);
- if(!state)return;
- const headingRow=el('div',null,host,'section-actions');sectionTitle(headingRow,'Wyniki skanu');button(headingRow,'Plan tego skanu',showDecisions);const grid=el('div',null,host,'results-grid');
- for(const [label,value,t] of [['Identyczne kopie',duplicates.length,'Kopie'],['Grupy wersji',families.length,'Wersje'],['Zajętość',fmt(state.files.reduce((n,f)=>n+f.size,0)),'Zajętość']]){
- const b=button(grid,'',()=>jump(t),'result-tile');b.append(icon(t));el('span',label,b);el('strong',String(value),b);b.append(icon('chevron'))}
 }
 function searchBox(host,placeholder,onSearch){const box=el('label',null,host,'searchbox');box.append(icon('search'));const input=el('input',null,box);input.type='search';input.placeholder=placeholder;input.setAttribute('aria-label',placeholder);input.value=filterText;input.oninput=()=>{filterText=input.value;onSearch()}}
 function groupButton(host,g,label,handler,active){const b=button(host,'',handler,'group-link'+(active?' active':''));b.append(icon('file'));const stack=el('span',null,b);el('b',label,stack);el('small',(doneGroup(g,tab)?'Przejrzano':'Do przejrzenia')+' · '+g.length+' plików · '+fmt(g.reduce((n,f)=>n+f.size,0)),stack);b.append(icon('chevron'));return b}
@@ -229,7 +232,7 @@ function copyDetail(host,g){
  for(const f of g){const row=el('div',null,host,'location');const k=g.find(x=>numbered(f,x));
  if(k){const check=el('input',null,row);check.type='checkbox';check.checked=chosen.has(f.id);check.setAttribute('aria-label','Wybierz do kwarantanny '+f.path);check.onchange=()=>{copyChecked.delete(g[0].id);if(check.checked)chosen.set(f.id,k.id);else chosen.delete(f.id);render()}}
  const label=fileLabel(row,f);el('small',chosen.has(f.id)?'Do kwarantanny':'Zostaje na dysku',label);viewer(row,f)}
- const n=g.filter(f=>chosen.has(f.id)).length;el('p',n?'Plan: do kwarantanny '+n+' z '+g.length+' plików.':'Plan: wszystkie kopie zostają na dysku.',host);if(n)button(host,'Sprawdź wybrane pliki',plan,'primary');const id=g[0].id;if(copyChecked.has(id)){el('b','Grupa przejrzana',host);nextReview(host,g,'Kopie')}else button(host,n?'Oznacz grupę jako przejrzaną':'Zatwierdź pozostawienie wszystkich',()=>{copyChecked.add(id);render()},n?'':'primary');
+ const n=g.filter(f=>chosen.has(f.id)).length;el('p',n?'Plan: do kwarantanny '+n+' z '+g.length+' plików.':'Plan: wszystkie kopie zostają na dysku.',host);if(n)button(host,'Sprawdź wybrane pliki',plan,'primary');const id=g[0].id;button(host,'Wróć do sprzątania',()=>{copyChecked.add(id);jump('Sprzątanie')},'primary');
 }
 
 function copies(){
@@ -309,6 +312,22 @@ function phoneVersionDetail(g,host){
  if(!workflow.finished)button(row,'Wskaż jako główną',()=>{workflow.keep=f;workflow.index=workflow.order.length;render()})}
 }
 const reviewSteps=new Map(),copyChecked=new Set();
+function simpleVersionDetail(g,host){
+ const key=g[0].id,preferred=decisions.has(key)?decisions.get(key):numericKeeper(g);
+ el('h2',g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path),host);
+ const summary=card(host);el('b',preferred?'Wybrana wersja do zachowania':'Zachowaj wszystkie',summary);if(preferred)fileLabel(summary,preferred);
+ el('p','Wybór wersji nie usuwa pozostałych plików.',summary);
+ const controls=el('div',null,host,'buttons');const sort=el('select',null,controls);sort.setAttribute('aria-label','Sortowanie');for(const [v,n] of [['version','Najwyższa wersja'],['date','Najnowsza data'],['size','Największy rozmiar'],['name','Nazwa']]){const o=el('option',n,sort);o.value=v}
+ const selected=new Set();const cmp=button(controls,'Porównaj wybrane (0/2)',()=>{const f=g.filter(x=>selected.has(x.id));if(f.length===2)return compare(f[0],f[1])});cmp.disabled=true;
+ button(controls,'Zachowaj wszystkie',()=>{decisions.set(key,null);getReview(g).finished=true;render()});
+ const listing=el('div',null,host,'detail-files');
+ function draw(){listing.replaceChildren();const order=[...g].sort((a,b)=>sort.value==='size'?b.size-a.size:sort.value==='date'?b.time-a.time:sort.value==='name'?base(a.path).localeCompare(base(b.path),'pl',{numeric:true}):(version(b.path)?.num||'').localeCompare(version(a.path)?.num||'','pl',{numeric:true})||b.time-a.time);
+ for(const f of order){const p=card(listing);const row=el('div',null,p,'row');const c=el('input',null,row);c.type='checkbox';c.checked=selected.has(f.id);c.setAttribute('aria-label','Porównaj '+base(f.path));c.onchange=()=>{if(c.checked){if(selected.size>=2){c.checked=false;return}selected.add(f.id)}else selected.delete(f.id);cmp.textContent='Porównaj wybrane ('+selected.size+'/2)';cmp.disabled=selected.size!==2};fileLabel(row,f);
+ const actions=el('div',null,p,'buttons');viewer(actions,f);if(preferred?.id===f.id)el('b','Zachowaj',actions,'pair-label');else button(actions,'Wskaż do zachowania',()=>{decisions.set(key,f);getReview(g).finished=true;render()});
+ if(!android&&preferred&&preferred.id!==f.id&&f.versionEligible&&preferred.versionEligible)button(actions,'Sprawdź przed kwarantanną',()=>compare(f,preferred,true));
+ }}
+ sort.onchange=draw;draw();button(host,'Wróć do sprzątania',()=>jump('Sprzątanie'),'primary');
+}
 function getReview(g){let v=reviewSteps.get(g[0].id);if(!v){const order=[...g].sort((a,b)=>b.time-a.time||base(b.path).localeCompare(base(a.path),'pl',{numeric:true}));v={order,keep:order[0],index:1,finished:false};reviewSteps.set(g[0].id,v)}return v}
 function doneGroup(g,t){return t==='Wersje'?reviewSteps.get(g[0].id)?.finished:copyChecked.has(g[0].id)}
 function nextReview(host,g,t){const next=(t==='Wersje'?families:duplicates).find(other=>other!==g&&!doneGroup(other,t));if(next)button(host,'Następna grupa ›',()=>openGroup(next,t),'primary')}
@@ -335,27 +354,28 @@ async function initTheme(){
 }
 function toolsMenu(host){
  const grid=el('div',null,host,'tool-grid');
- for(const [label,desc,key,target] of [['Sprzątanie','Wersje, kopie i pliki','scan','Sprzątanie'],['Czyszczenie dysku','Nadpisz wolne miejsce','drive','Czyszczenie dysku'],['Odzyskiwanie plików','Przywróć dostępne pliki','Kwarantanna','Odzyskiwanie plików'],['Stan dysku','Zajętość i największe pliki','Zajętość','Stan dysku']]){
+ for(const [label,desc,key,target] of [['Sprzątanie','Znajdź zbędne pliki','brush','Sprzątanie'],['Czyszczenie dysku','Nadpisz wolne miejsce','drive','Czyszczenie dysku'],['Odzyskiwanie plików','Przywróć dostępne pliki','restore','Odzyskiwanie plików'],['Stan dysku','Zajętość i największe pliki','Zajętość','Stan dysku']]){
  const b=button(grid,'',()=>jump(target),'tool-tile'+(target==='Czyszczenie dysku'?' wipe':''));b.append(icon(key));el('b',label,b);el('small',desc,b)}
 }
 function fileMeta(host,f){fileLabel(host,f)}
 function numericKeeper(g){if(!g.every(f=>version(f.path)?.num))return null;const rank=(a,b)=>version(b.path).num.localeCompare(version(a.path).num,'pl',{numeric:true});const list=[...g].sort(rank);return rank(list[0],list[1])===0?null:list[0]}
 function cleanupOverview(){
- const host=by('body');button(host,scanLabel(),scan,'primary');if(!state){el('p','Najpierw przeskanuj pliki.',host);return}
+ const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');return}
+ const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
- const total=card();el('h2','Potencjalnie do odzyskania: '+fmt(sum),total);el('p','Do kwarantanny: '+selected.length+' plików. Samo przeniesienie zwalnia 0 B.',total);
- if(android)el('p','Android: obecna wersja analizuje pliki bez ich usuwania.',total,'warn');
- for(const g of families){const p=card();el('h2',namedFile(g[0].path).stem,p);el('small','Wersje · '+g.length+' plików',p);const keep=decisions.has(g[0].id)?decisions.get(g[0].id):numericKeeper(g);const k=el('div',null,p,'keepbox');el('strong',keep?'Rekomendowana wersja do zachowania':'Zachowaj wszystkie',k);if(keep)fileMeta(k,keep);el('p','Pozostałe wersje nie są automatycznie usuwane.',p);button(p,'Zobacz wersje i porównaj',()=>openGroup(g,'Wersje'))}
- for(const g of duplicates){const p=card();el('h2',base(g[0].path),p);el('small','Identyczne kopie · '+g.length+' plików',p);const keepers=g.filter(f=>!chosen.has(f.id));const k=el('div',null,p,'keepbox');el('strong','Zachowaj na dysku',k);for(const f of keepers)fileMeta(k,f);
+ const total=card();el('h2',android?'Znaleziono '+(families.length+duplicates.length)+' grup':'Potencjalnie do odzyskania: '+fmt(sum),total);if(android)el('p','Tryb analizy: usuwanie plików w tej wersji Androida nie jest dostępne.',total);else el('p','Wybrano '+selected.length+' plików do kwarantanny. Miejsce zostanie zwolnione dopiero po trwałym usunięciu.',total);
+ for(const g of families){const p=card();el('h2',g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path),p);el('small','Wersje · '+g.length+' plików',p);const keep=decisions.has(g[0].id)?decisions.get(g[0].id):numericKeeper(g);const k=el('div',null,p,'keepbox');el('strong',keep?'Rekomendowana wersja do zachowania':'Zachowaj wszystkie',k);if(keep)fileMeta(k,keep);el('p','Pozostałe wersje nie są automatycznie usuwane.',p);button(p,'Zobacz wszystkie wersje',()=>openGroup(g,'Wersje')).setAttribute('aria-label','Zobacz wszystkie wersje: '+(g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path)))}
+ for(const g of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){const p=card();el('h2',base(g[0].path),p);el('small','Identyczne kopie · '+g.length+' plików',p);const keepers=g.filter(f=>!chosen.has(f.id));const k=el('div',null,p,'keepbox');el('strong',android?'Pliki pozostają na dysku':'Zachowaj na dysku',k);for(const f of keepers)fileMeta(k,f);
  const eligible=g.filter(f=>g.some(x=>numbered(f,x)));if(eligible.length){for(const f of eligible){const row=el('label',null,p,'row');const c=el('input',null,row);c.type='checkbox';c.checked=chosen.has(f.id);el('span',base(f.path)+' · '+fmt(f.size),row);c.onchange=()=>{const keeper=g.find(x=>numbered(f,x));if(c.checked&&keeper)chosen.set(f.id,keeper.id);else chosen.delete(f.id);render()}}}
- button(p,'Zobacz wszystkie kopie',()=>openGroup(g,'Kopie'))}
+ button(p,'Zobacz wszystkie kopie',()=>openGroup(g,'Kopie')).setAttribute('aria-label','Zobacz wszystkie kopie: '+base(g[0].path))}
  if(!families.length&&!duplicates.length)el('p','Nie wykryto grup wersji ani identycznych kopii.',host);
- const foot=el('div',null,host,'sticky-actions');el('span','Potencjalnie: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',plan,'primary');go.disabled=android||!selected.length;
+ if(state.files.length>=2)button(host,'Porównaj dowolne dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>a.id!==b.id?compare(a,b):undefined)),'secondary-action');
+ if(!android){const foot=el('div',null,host,'sticky-actions');el('span','Potencjalnie: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',plan,'primary');go.disabled=!selected.length;}
 }
 function categoryOf(f){const ext=base(f.path).split('.').pop().toLowerCase();for(const [n,es] of [['Zdjęcia','jpg jpeg png gif webp heic nef dng raw bmp tiff'],['Filmy','mp4 mkv mov avi webm m4v'],['Muzyka','mp3 flac wav ogg m4a aac'],['Dokumenty','pdf doc docx txt md xls xlsx ppt pptx odt csv'],['Instalatory','apk aab exe msi'],['Archiwa','zip rar 7z tar gz']])if(es.split(' ').includes(ext))return n;return 'Inne'}
 async function diskOverview(){
  const host=by('body'),p=card();el('h2','Pojemność nośnika',p);try{const c=await rpc('capacity');if(!p.isConnected)return;el('b',c.label,p);el('p',fmt(c.total-c.free)+' zajęte · '+fmt(c.free)+' wolne · '+fmt(c.total)+' łącznie',p);const bar=el('div',null,p,'diskbar');el('span',null,bar).style.width=Math.max(0,Math.min(100,(c.total-c.free)/Math.max(1,c.total)*100))+'%'}catch(e){el('p',e.message,p)}
- if(!p.isConnected)return;button(host,scanLabel(),scan,'primary');if(!state){el('p','Przeskanuj pamięć, aby poznać zawartość.',host);return}
+ if(!p.isConnected)return;button(host,state?'Odśwież analizę':'Analizuj zawartość',scan,'primary');if(!state){el('p','Sprawdź, które pliki i katalogi zajmują najwięcej miejsca.',host);return}
  button(host,'Znajdź plik do podglądu',()=>phonePicker(null,f=>rpc('view',f.id,'scan')),'secondary-action');
  const total=state.files.reduce((a,f)=>a+f.size,0);const stats=card();el('h2','Kategorie danych w zakresie skanu',stats);el('p',fmt(total)+' · '+state.files.length+' plików · pominięto '+state.skipped,stats);for(const g of group(state.files,categoryOf).sort((a,b)=>b.reduce((n,f)=>n+f.size,0)-a.reduce((n,f)=>n+f.size,0))){const n=g.reduce((a,f)=>a+f.size,0);el('p',categoryOf(g[0])+' · '+fmt(n),stats);const b=el('div',null,stats,'diskbar');el('span',null,b).style.width=n/Math.max(1,total)*100+'%'}
  const dirs=new Map();for(const f of state.files){const d=f.path.slice(0,f.path.length-base(f.path).length)||state.root;dirs.set(d,(dirs.get(d)||0)+f.size)}const d=card();el('h2','Największe katalogi (pliki bezpośrednio w katalogu)',d);for(const [name,n] of [...dirs].sort((a,b)=>b[1]-a[1]).slice(0,20))el('p',name+' · '+fmt(n),d);
@@ -389,19 +409,19 @@ async function runWipe(n,patterns,verify){
 }
 
 async function render(){
- nav();by('body').replaceChildren();by('title').textContent=tab;by('status').textContent=state?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:android?'':'Lokalna analiza plików i ich wersji';
+ nav();by('body').replaceChildren();by('title').textContent=tab==='Przegląd'?'':tab==='Wersje'?'Wszystkie wersje':tab==='Kopie'?'Wszystkie kopie':tab;by('title').hidden=tab==='Przegląd';by('status').textContent=state&&['Sprzątanie','Stan dysku'].includes(tab)?state.root+' · '+state.files.length+' plików · Pominięto: '+state.skipped:'';
  if(tab==='Przegląd'){overview();return}
  if(tab==='Sprzątanie'){cleanupOverview();return}
  if(tab==='Stan dysku'){await diskOverview();return}
  if(tab==='Odzyskiwanie plików'){await recoveryOverview();return}
  if(tab==='Czyszczenie dysku'){try{await wipeOverview()}catch(e){el('p',e.message,by('body'),'warn')}return}
  if(!state){button(by('body'),scanLabel(),scan,'primary');return}
- if(tab==='Kopie')copies();
- if(tab==='Wersje')versions();
+ if(tab==='Kopie'){if(copyGroup)copyDetail(by('body'),copyGroup);else jump('Sprzątanie');return}
+ if(tab==='Wersje'){if(phoneGroup)simpleVersionDetail(phoneGroup,by('body'));else jump('Sprzątanie');return}
  if(tab==='Zajętość'){button(by('body'),'Znajdź plik do podglądu',()=>phonePicker(null,f=>rpc('view',f.id,'scan')));const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');fileLabel(r,f);el('small',fmt(f.size),r);viewer(r,f);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}
  if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);viewer(r,f,true);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});if(f.canPurge)button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);viewer(d,f,true,()=>confirm.disabled=false);const confirm=button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()});confirm.disabled=true})}}catch(e){el('p',e.message,p)}}
 }
-window.goBack=function(){if(by('dialog').open){by('dialog').close();return true}if(locked)return false;if(copyGroup||phoneGroup){copyGroup=null;phoneGroup=null;render();return true}if(tab!=='Przegląd'){jump('Przegląd');return true}return false};
+window.goBack=function(){if(by('dialog').open){by('dialog').close();return true}if(locked)return true;if(tab==='Kopie'||tab==='Wersje'){jump('Sprzątanie');return true}if(tab==='Kwarantanna'){jump('Odzyskiwanie plików');return true}if(tab!=='Przegląd'){jump('Przegląd');return true}return false};
 if(by('themePicker'))initTheme();
 render();
 </script></body></html>
