@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:mobile}],scope:'Kosz testowy'}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
+    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:true}],scope:'Kosz testowy'}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -28,19 +28,19 @@ const {chromium}=require('playwright-core');
   await page.getByRole('button',{name:mobile?'Rozpocznij skanowanie':'Wybierz folder do analizy',exact:true}).waitFor();
   assert.equal(await page.locator('.tool-grid').count(),0);
   await page.evaluate(()=>{
-    const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible});
+    const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible,cleanupEligible:true});
     const a=file('a',android?'/storage/emulated/0/Documents/Umowa.pdf':'Umowa.pdf',3400000),b=file('b',android?'/storage/emulated/0/Documents/Umowa (1).pdf':'Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
-  await page.getByText(mobile?'1 do usunięcia / 1 dostępnych plików':'0 do usunięcia / 1 dostępnych plików',{exact:true}).waitFor();
+  await page.getByText('1 do usunięcia / 1 dostępnych plików',{exact:true}).waitFor();
   if(mobile){
     assert.equal(await page.locator('body>.sticky-actions').count(),1);
     const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
     assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
   }
-  assert.equal(await page.locator('.section-toggle').count(),mobile?4:3);
-  assert.equal(await page.locator('.result-total h2').textContent(),mobile?'3,4 MB':'0 B');
+  assert.equal(await page.locator('.section-toggle').count(),4);
+  assert.equal(await page.locator('.result-total h2').textContent(),'3,4 MB');
   assert.equal(await page.locator('.section-list:visible').count(),0);
   await page.getByRole('button',{name:'Kopie',exact:true}).click();
   await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).waitFor();
@@ -51,10 +51,8 @@ const {chromium}=require('playwright-core');
   await page.screenshot({path:'screens/'+name+'-kopie.png'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'layout exceeds '+name+' viewport');
   if(!mobile){
-    await page.getByRole('button',{name:'Sprawdź wybrane pliki'}).click();const confirm=page.getByRole('button',{name:/Potwierdzam · Przenieś/});assert.equal(await confirm.isDisabled(),true);
-    await page.getByRole('dialog').getByRole('button',{name:'Podgląd Umowa (1).pdf',exact:true}).click();
-    await page.waitForFunction(()=>Array.from(document.querySelectorAll('dialog button')).some(b=>b.textContent.startsWith('Potwierdzam')&&!b.disabled));
-    await page.getByRole('button',{name:'Zamknij',exact:true}).click();
+    await page.getByRole('button',{name:'Nie usuwaj',exact:true}).click();
+    await page.getByRole('button',{name:'Przywróć rekomendację',exact:true}).click();
   }
   await page.locator('#homeBack').click();
   await page.getByRole('button',{name:'Wersje',exact:true}).click();
@@ -93,7 +91,7 @@ const {chromium}=require('playwright-core');
   assert.equal(await page.locator('.tool-tile').count(),4);
   await page.evaluate(()=>{
     const files=['0.9.9','0.9.42'].flatMap((release,i)=>['',' (1)'].map((suffix,j)=>({
-      id:i+'-'+j,path:'/storage/emulated/0/Download/Myhrome-'+release+'-arm64'+suffix+'.apk',size:100+i,time:50-i
+      id:i+'-'+j,cleanupEligible:true,path:'/storage/emulated/0/Download/Myhrome-'+release+'-arm64'+suffix+'.apk',size:100+i,time:50-i
     })));
     state={root:'Download',files,skipped:0};duplicates=[files.slice(0,2),files.slice(2)];
     families=versionFamilies(files,duplicates);decisions.clear();chosen.clear();expandedSections.clear();jump('Sprzątanie');
@@ -126,6 +124,16 @@ const {chromium}=require('playwright-core');
     await page.getByText('W planie trwałego usunięcia',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Wróć do sprzątania'}).click();
     assert.equal(await page.locator('.result-total h2').textContent(),'20 B');
+    await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
+    await page.getByRole('dialog').getByText('Usuń trwale 1 wersji · 10 B',{exact:true}).waitFor();
+    await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
+  }
+  if(!mobile){
+    await page.evaluate(()=>{
+      const old={id:'old',path:'Story-v1.txt',size:10,time:1,cleanupEligible:true,versionKey:'story'},newer={id:'new',path:'Story-v2.txt',size:20,time:2,cleanupEligible:true,versionKey:'story'};
+      state={root:'C:/Users/Test/Downloads',files:[old,newer],skipped:0};duplicates=[];families=[[old,newer]];decisions.clear();versionQueue.clear();trashRows=[];jump('Sprzątanie');
+    });
+    assert.equal(await page.locator('.result-total h2').textContent(),'10 B');
     await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
     await page.getByRole('dialog').getByText('Usuń trwale 1 wersji · 10 B',{exact:true}).waitFor();
     await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();

@@ -26,7 +26,8 @@ static class Program
                 using(var stream=Native.OpenForMove(p))Native.Rename(stream,q);
                 if(File.Exists(p)||File.ReadAllText(q)!="fixture")return 2;
                 using(var stream=Native.OpenForMove(q))Native.DeleteChecked(stream);
-                return File.Exists(q)?3:0;
+                if(File.Exists(q))return 3;
+                return WindowsCleanup.SelfTest();
             }finally{temp.Delete(true);}
         }
         ApplicationConfiguration.Initialize();
@@ -34,7 +35,7 @@ static class Program
         return window.Result;
     }
 }
-record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible);
+record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible,bool cleanupEligible=false,string? versionKey=null,bool temporaryEligible=false);
 class Files
 {
     public static bool Equal(Stream a,Stream b)
@@ -53,6 +54,36 @@ class Files
         }
         return false;
     }
+    static string DownloadRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    static readonly string[] UserRoots=new[]{DownloadRoot,Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+    static bool Within(string p,string d)=>p.StartsWith(d.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
+    static bool PartialDownload(string p)=>System.Text.RegularExpressions.Regex.IsMatch(p,@"\.(crdownload|part|download)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    static bool Project(string dir){
+        return new[]{".git",".svn","package.json","settings.gradle","settings.gradle.kts","pyproject.toml","ProjectSettings","Cargo.toml","CMakeLists.txt","go.mod"}.Any(n=>File.Exists(Path.Combine(dir,n))||Directory.Exists(Path.Combine(dir,n)))||
+            Directory.EnumerateFiles(dir,"*.sln",SearchOption.TopDirectoryOnly).Any()||Directory.EnumerateFiles(dir,"*.csproj",SearchOption.TopDirectoryOnly).Any();
+    }
+    static bool SafeUserFile(string p){
+        try{
+            p=Path.GetFullPath(p);if(!UserRoots.Any(d=>Within(p,d))||!Plain(p)||!File.Exists(p)||Unsafe(Path.GetDirectoryName(p)!))return false;
+            for(var d=new DirectoryInfo(Path.GetDirectoryName(p)!);d!=null;d=d.Parent){
+                if(d.Name.StartsWith(".")||Protected.Contains(d.Name)||Project(d.FullName))return false;
+                if(UserRoots.Contains(d.FullName,StringComparer.OrdinalIgnoreCase))return true;
+            }
+        }catch{}
+        return false;
+    }
+    static string? VersionFamily(string p){
+        string ext=Path.GetExtension(p).ToLowerInvariant();
+        if(!new[]{".txt",".md",".csv",".json",".xml",".pdf",".doc",".docx",".xls",".xlsx",".ppt",".pptx",".odt",".zip",".7z",".exe",".msi",".apk",".aab"}.Contains(ext))return null;
+        string stem=Path.GetFileNameWithoutExtension(p);
+        var m=System.Text.RegularExpressions.Regex.Match(stem,@"^(.+?)[ _.-]+(?:v(\d+(?:\.\d+){0,3})|(\d+\.\d+(?:\.\d+){0,2}))([ _-][A-Za-z][A-Za-z0-9_-]*)?$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if(!m.Success)return null;
+        var ver=m.Groups[2].Success?m.Groups[2].Value:m.Groups[3].Value;
+        // Calendar-like numbers and ambiguous unmarked document revisions are not automatically deleted.
+        if(ver.Split('.')[0].Length>=4||(!m.Groups[2].Success&&!new[]{".zip",".7z",".exe",".msi",".apk",".aab"}.Contains(ext)))return null;
+        return (Path.GetDirectoryName(p)+"|"+m.Groups[1].Value+"|"+m.Groups[4].Value+"|"+ext).ToLowerInvariant();
+    }
+    readonly Dictionary<string,Native.Identity> identities=new();
     string root="";
     public object Capacity(){
         var drive=new DriveInfo(Path.GetPathRoot(root.Length>0?root:Environment.SystemDirectory)!);
@@ -62,7 +93,7 @@ class Files
     static bool Plain(string p)=>(File.GetAttributes(p)&(FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Encrypted))==0;
     static FileStream Open(string p)=>new(p,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
     public object Scan(string folder) {
-        root=folder; items.Clear(); int skipped=0;
+        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0;
         var dirs=new Stack<string>(); dirs.Push(root);
         bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
         while(dirs.Count>0) {
@@ -78,12 +109,50 @@ class Files
                     // Only loose numbered downloads may become candidates.
                     bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"(?: *\([1-9][0-9]{0,2}\))+\.(pdf|txt|docx|xlsx|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
-                    bool manual=downloads && dir==root && VersionKey(f.Name)!=null && stream.Length<=32768;
-                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,manual);
+                    bool safe=false;string? version=null;bool temporary=false;
+                    if(SafeUserFile(p)&&stream.Length>0)try{identities[id]=Native.Inspect(stream);safe=true;version=VersionFamily(p);
+                        temporary=PartialDownload(p)&&Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)&&f.LastWriteTimeUtc<=DateTime.UtcNow.AddDays(-30)&&stream.Length<=256L*1024*1024;
+                    }catch(IOException){}
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary);
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
         return new {files=items.Values.ToArray(),skipped,root};
+    }
+    public string DiskRoot=>Path.GetPathRoot(root.Length>0?root:Environment.SystemDirectory)!;
+    public void ResetScan(){items.Clear();identities.Clear();}
+    public Item Get(string id)=>items.TryGetValue(id,out var i)?i:throw new IOException("Nieznany plik skanu.");
+    FileStream Checked(string id,bool delete){
+        var it=Get(id);var p=PathOf(id);
+        if(!identities.TryGetValue(id,out var snapshot)||!SafeUserFile(p))throw new IOException("Chroniona lokalizacja.");
+        var f=delete?Native.OpenForMove(p):Open(p);
+        try{
+            if(Native.Inspect(f)!=snapshot||f.Length!=it.size||Convert.ToHexString(SHA256.HashData(f))!=it.hash||Native.Inspect(f)!=snapshot)
+                throw new IOException("Plik zmienił się od skanowania.");
+            f.Position=0;return f;
+        }catch{f.Dispose();throw;}
+    }
+    public long DeletePair(string target,string keeper,bool version,CancellationToken stop){
+        var t=Get(target);var k=Get(keeper);
+        if(target==keeper||!t.cleanupEligible||!k.cleanupEligible||!identities.TryGetValue(target,out var ti)||!identities.TryGetValue(keeper,out var ki)||ti.volume==ki.volume&&ti.index==ki.index)
+            throw new IOException("Niepotwierdzona para plików.");
+        if(version){
+            if(t.versionKey==null||t.versionKey!=k.versionKey||VersionFamily(PathOf(target))!=t.versionKey||VersionFamily(PathOf(keeper))!=k.versionKey)
+                throw new IOException("Brak jednoznacznej rodziny wersji.");
+        }else if(t.size!=k.size||t.hash!=k.hash)throw new IOException("Kopie różnią się.");
+        using var held=Checked(keeper,false);using var source=Checked(target,true);
+        if(!version&&!Equal(source,held))throw new IOException("Kopie różnią się.");
+        stop.ThrowIfCancellationRequested();
+        if(Native.Inspect(source)!=ti||Native.Inspect(held)!=ki)throw new IOException("Plik zmienił się przed usunięciem.");
+        Native.DeleteChecked(source);source.Dispose();items.Remove(target);identities.Remove(target);return t.size;
+    }
+    public long DeleteTemporary(string id,CancellationToken stop){
+        var it=Get(id);var p=PathOf(id);
+        if(!it.temporaryEligible||!PartialDownload(p)||!Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)||File.GetLastWriteTimeUtc(p)>DateTime.UtcNow.AddDays(-30))
+            throw new IOException("Nieaktualne niedokończone pobranie.");
+        using var f=Checked(id,true);stop.ThrowIfCancellationRequested();
+        if(Native.Inspect(f)!=identities[id])throw new IOException("Plik się zmienił.");
+        Native.DeleteChecked(f);f.Dispose();items.Remove(id);identities.Remove(id);return it.size;
     }
     public bool Compare(string a,string b) {
         using var x=Open(PathOf(a));using var y=Open(PathOf(b));return Equal(x,y);
@@ -95,9 +164,9 @@ class Files
         using var f=Open(p); byte[] buf=new byte[Math.Min(f.Length,32768)]; f.ReadExactly(buf);
         return new System.Text.UTF8Encoding(false,true).GetString(buf);
     }
-    string Vault=>Path.Combine(root,".myleaner-quarantine");
+    string Vault=>Path.Combine(DownloadRoot,".myleaner-quarantine");
     void CheckVault() {
-        if(!string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase)||Unsafe(root)) throw new IOException("Chroniona lokalizacja.");
+        if(!Directory.Exists(DownloadRoot)||Unsafe(DownloadRoot)) throw new IOException("Chroniona lokalizacja.");
         if(Directory.Exists(Vault)&&(File.GetAttributes(Vault)&FileAttributes.ReparsePoint)!=0)throw new IOException("Nieprawidłowa kwarantanna.");
     }
     static string? VersionKey(string name) {
@@ -105,7 +174,7 @@ class Files
         return m.Success?(m.Groups[1].Value+m.Groups[2].Value).ToLowerInvariant():null;
     }
     public object Move(string id,string keeper,bool manual=false) {
-        CheckVault();var it=items[id];var keep=items[keeper];string p=PathOf(id),k=PathOf(keeper);
+        CheckVault();if(!root.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase))throw new IOException("Kwarantanna dostępna tylko dla folderu Pobrane.");var it=items[id];var keep=items[keeper];string p=PathOf(id),k=PathOf(keeper);
         bool allowed=manual ? it.versionEligible && keep.versionEligible && VersionKey(it.path)==VersionKey(keep.path) : it.eligible && NumberedCopyOf(p,k);
         if(!allowed||id==keeper||Path.GetDirectoryName(k)!=root||!Plain(p)||!Plain(k)) throw new IOException("Nie potwierdzono pary pobrań.");
         Native.CheckStreams(p);Native.CheckStreams(k);
@@ -134,12 +203,12 @@ class Files
         return (p,e);
     }
     public object Quarantine() {
-        var rows=new List<object>();if(root==""||!Directory.Exists(Vault))return rows;CheckVault();
-        foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(root,e.name),size=new FileInfo(p).Length,canPurge=!e.manual});}catch(IOException){} 
+        var rows=new List<object>();if(!Directory.Exists(Vault))return rows;CheckVault();
+        foreach(string d in Directory.GetDirectories(Vault))try {string id=Path.GetFileName(d);var (p,e)=FindEntry(id);rows.Add(new{id,path=Path.Combine(DownloadRoot,e.name),size=new FileInfo(p).Length,canPurge=!e.manual});}catch(IOException){} 
         return rows;
     }
     public object Purge(string id) {
-        var (p,e)=FindEntry(id);var k=Path.Combine(root,e.keeper);
+        var (p,e)=FindEntry(id);var k=Path.Combine(DownloadRoot,e.keeper);
         if(e.manual||!NumberedCopyOf(e.name,k)||!Plain(k))throw new IOException("Brak potwierdzonej kopii.");
         Native.CheckStreams(p);Native.CheckStreams(k);
         using var keep=Open(k);using var source=Native.OpenForMove(p);
@@ -148,11 +217,11 @@ class Files
         Native.DeleteChecked(source);return true;
     }
     public string ForPreview(string id,bool quarantined)=>quarantined?FindEntry(id).file:PathOf(id);
-    public object Restore(string id) { var (p,e)=FindEntry(id);File.Move(p,Path.Combine(root,e.name),false);return true; }
+    public object Restore(string id) { var (p,e)=FindEntry(id);File.Move(p,Path.Combine(DownloadRoot,e.name),false);return true; }
 }
 class Window:Form
 {
-    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;bool busy;
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;CancellationTokenSource? cleaning;readonly WindowsCleanup cleanup=new();bool busy;
     static string ThemeMode(){try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");return key?.GetValue("Theme") as string??"system";}catch{return "system";}}
     static bool DarkSystem(){try{return (int)(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)??1)==0;}catch{return false;}}
     public int Result {get;private set;}
@@ -160,7 +229,7 @@ class Window:Form
         if(smoke)Result=4;
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
-        FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();};
+        FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();cleaning?.Cancel();};
         Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
@@ -173,6 +242,7 @@ class Window:Form
             view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
             view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
               using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
+              if(m.GetProperty("op").GetString()=="cleanupCancel"){cleaning?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="recoveryCancel"){recovering?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="wipeCancel"){wiping?.Cancel();Reply(n,true,null);return;}
               if(busy){Reply(n,null,"Operacja w toku.");return;}busy=true;
@@ -197,10 +267,14 @@ class Window:Form
                 }
                 else if(op=="recoveryScan"){if(args[0]=="image"){using var dlg=new OpenFileDialog{Filter="Obrazy RAW (*.img;*.dd;*.raw)|*.img;*.dd;*.raw",CheckFileExists=true};if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}recovery.SelectImage(dlg.FileName,long.Parse(args[1]));}else recovery.SelectDrive(args[0]);using var token=new CancellationTokenSource();recovering=token;try{result=await Task.Run(()=>recovery.Scan(token.Token));}finally{recovering=null;}}
                 else if(op=="recoveryRestore"){using var dlg=new FolderBrowserDialog{Description="Wybierz inny wolumin docelowy"};if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}using var token=new CancellationTokenSource();recovering=token;try{result=await Task.Run(()=>recovery.Restore(args,dlg.SelectedPath,token.Token));}finally{recovering=null;}}
-                else if(op=="trashList")result=ReadRecycleBin();
+                else if(op=="trashList")result=cleanup.Trash(files.DiskRoot);
+                else if(op=="windowsCleanup"){
+                    using var token=new CancellationTokenSource();cleaning=token;
+                    try{result=await Task.Run(()=>cleanup.Run(files,args,token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.windowsCleanupProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{cleaning=null;}
+                }
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
-                else if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
+                else if(op=="scan"){cleanup.Reset();using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
                 else if(op=="view"){await Task.Yield();using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"capacity"=>files.Capacity(),"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
