@@ -503,13 +503,26 @@ function cleanupEstimates(families,duplicates,trash,decisionMap=decisions,copyMa
  return {versions:sum(versionItems),copies:sum(copyItems),trash:sum(trashItems),versionItems,copyItems,trashItems,copyChoices};
 }
 function section(host,id,label,detail,gain,draw){
- const p=el('section',null,host,'result-section');const toggle=button(p,'',()=>{const open=!expandedSections.has(id);if(open)expandedSections.add(id);else expandedSections.delete(id);toggle.setAttribute('aria-expanded',String(open));list.hidden=!open;if(open&&!list.dataset.ready){draw(list);list.dataset.ready='1'}},'section-toggle');
+ const p=el('section',null,host,'result-section');p.dataset.section=id;const toggle=button(p,'',()=>{const open=!expandedSections.has(id);if(open)expandedSections.add(id);else expandedSections.delete(id);toggle.setAttribute('aria-expanded',String(open));list.hidden=!open;if(open&&!list.dataset.ready){draw(list);list.dataset.ready='1'}},'section-toggle');
  toggle.append(icon(id==='copies'?'Kopie':id==='versions'?'Wersje':'Kwarantanna'));
  const lab=el('span',null,toggle,'section-label');el('b',label,lab);el('small',detail,lab);el('span',gain==null?'—':'+'+fmt(gain),toggle,'gain');const chevron=icon('chevron');chevron.classList.add('chevron-icon');toggle.append(chevron);
  toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-expanded',String(expandedSections.has(id)));
  const list=el('div',null,p,'section-list');list.hidden=!expandedSections.has(id);if(!list.hidden){draw(list);list.dataset.ready='1'}return p;
 }
-async function loadTrash(){if(trashLoading||trashRows!==null)return;trashLoading=true;try{const r=await rpc('trashList');trashRows=Array.isArray(r?.rows)?r.rows:[];trashScope=r?.scope||'Dostępne pliki kosza.'}catch(e){trashRows=[];trashScope='Nie można odczytać kosza: '+e.message}finally{trashLoading=false;if(tab==='Sprzątanie'&&state&&!locked)render()}}
+async function loadTrash(){if(trashLoading||trashRows!==null)return;trashLoading=true;try{const r=await rpc('trashList');trashRows=Array.isArray(r?.rows)?r.rows:[];trashScope=r?.scope||'Dostępne pliki kosza.'}catch(e){trashRows=[];trashScope='Nie można odczytać kosza: '+e.message}finally{trashLoading=false;if(tab==='Sprzątanie'&&state&&!locked)refreshTrashSection()}}
+function refreshTrashSection(){
+ const existing=by('body').querySelector('[data-section="trash"]');if(!existing)return;
+ const estimate=cleanupEstimates(families,duplicates,trashRows);
+ const total=by('body').querySelector('.result-total h2');if(total)total.textContent=fmt(estimate.copies+estimate.versions+estimate.trash);
+ const holder=document.createElement('div');drawTrashSection(holder,estimate);existing.replaceWith(holder.firstElementChild);
+}
+function drawTrashSection(host,estimate){
+ section(host,'trash','Kosz',trashRows===null?'Sprawdzanie…':trashRows.length+' dostępnych plików',trashRows===null?null:estimate.trash,list=>{
+ el('p',trashScope||'Odczyt kosza…',list);
+ if(trashRows){const box=el('div',null,list,'trash-list');for(const f of trashRows){const row=el('div',null,box,'row');const label=el('div',null,row,'file-label');el('b',f.name||base(f.path),label);if(f.path)el('small',f.path,label);el('small',fmt(f.size||0),label)}}
+ el('p','Opróżnianie kosza nie jest jeszcze podłączone.',list,'action-note');
+ });
+}
 function cleanupOverview(){
  const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');return}
  const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
@@ -563,11 +576,7 @@ function cleanupOverview(){
 
  if(!families.length)el('p','Brak grup wersji.',list);
  });
- section(host,'trash','Kosz',trashRows===null?'Sprawdzanie…':trashRows.length+' dostępnych plików',trashRows===null?null:estimate.trash,list=>{
- el('p',trashScope||'Odczyt kosza…',list);
- if(trashRows){const box=el('div',null,list,'trash-list');for(const f of trashRows){const row=el('div',null,box,'row');const label=el('div',null,row,'file-label');el('b',f.name||base(f.path),label);if(f.path)el('small',f.path,label);el('small',fmt(f.size||0),label)}}
- el('p','Opróżnianie kosza nie jest jeszcze podłączone.',list,'action-note');
- });
+ drawTrashSection(host,estimate);
  if(trashRows===null&&!trashLoading)loadTrash();
  if(!families.length&&!duplicates.length)el('p','Nie wykryto grup wersji ani identycznych kopii.',host);
  if(state.files.length>=2)button(host,'Porównaj dowolne dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>a.id!==b.id?compare(a,b):undefined)),'secondary-action');

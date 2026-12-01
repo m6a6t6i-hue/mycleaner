@@ -13,12 +13,38 @@ PKG = "dev.kanik.myleaner"
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=90)
 
-def scroll_results(down=True):
-    # Derive swipe coordinates from the emulator's actual display size.
+def scroll_results(down=True, upper=None, lower=None):
     w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell","wm","size"))[-1])
-    top, bottom = int(h * .32), int(h * .80)
+    upper = upper if upper is not None else int(h*.15)
+    lower = lower if lower is not None else int(h*.78)
+    top, bottom = upper+int((lower-upper)*.20), upper+int((lower-upper)*.82)
     start, end = (bottom, top) if down else (top, bottom)
     adb("shell","input","swipe",str(w//2),str(start),str(w//2),str(end),"350")
+    time.sleep(.45)
+
+def bounds_of(node):
+    raw=re.findall(r"\d+",node.get("bounds",""))
+    return tuple(map(int,raw)) if len(raw)==4 else (0,0,0,0)
+
+def scroll_window(nodes):
+    # WebView accessibility bounds are clipped to the WebView, not its nested
+    # CSS scroll container. In particular a button under the footer can look
+    # tappable to uiautomator. Compute the actual unobstructed content region.
+    _, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell","wm","size"))[-1])
+    upper, lower = int(h*.13), int(h*.92)
+    for node in nodes:
+        if node.get("resource-id")=="android:id/navigationBarBackground":
+            lower=min(lower,bounds_of(node)[1])
+    modal=next((n for n in nodes if n.get("class")=="android.app.Dialog"),None)
+    if modal is not None:
+        _,top,_,bottom=bounds_of(modal)
+        if bottom>top: upper,lower=top,bottom
+        return upper,lower
+    footer=next((n for n in nodes if n.get("class")=="android.widget.Button" and n.get("text")=="Wykonaj sprzątanie"),None)
+    if footer is not None:
+        _,top,_,bottom=bounds_of(footer)
+        if bottom>top and top>upper:lower=min(lower,top-int(h*.035))
+    return upper,lower
 
 def find(label, tap=False, seconds=90, exact=False, scroll=False):
     stop = time.monotonic() + seconds
@@ -40,6 +66,8 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
                 adb("shell","am","start","-W","-n",PKG+"/.Main")
                 continue
         clipped = False
+        direction = True
+        upper, lower = scroll_window(nodes) if scroll else (0,0)
         for node in nodes:
             if exact and label.casefold() not in [node.get("text","").casefold(),node.get("content-desc","").casefold()]:
                 continue
@@ -55,12 +83,19 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
             if c <= a or d <= b:
                 clipped = True
                 continue
+            # A clipped accessibility node may still have nonzero bounds.
+            # Scroll it fully into the actual content area before tapping.
+            footer_button = node.get("text")=="Wykonaj sprzątanie"
+            if scroll and not footer_button and (b < upper or d > lower):
+                clipped = True
+                direction = d > lower
+                continue
             if tap:
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
                 time.sleep(.35)
             return
         if scroll and clipped:
-            scroll_results()
+            scroll_results(direction,upper,lower)
         time.sleep(.3)
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
     print(adb("logcat","-d","-t","600")[-12000:])
