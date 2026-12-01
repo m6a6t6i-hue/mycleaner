@@ -49,6 +49,8 @@ public final class Main extends Activity {
                     switch(op){
                         case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
                         case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
+                        case "historyGet": reply(n,getPreferences(0).getString("operationHistory","[]"),null);break;
+                        case "historySet": {String value=a.getString(0);if(value.length()>32768||new JSONArray(value).length()>50)throw new IOException("Nieprawidłowa historia.");if(!getPreferences(0).edit().putString("operationHistory",value).commit())throw new IOException("Nie zapisano historii.");reply(n,true,null);break;}
                         case "wipeCapacity": reply(n,wipe.capacity(),null);break;
                         case "wipe": {JSONObject result=wipe.run(Long.parseLong(a.getString(0)),a.getString(1).split(","),Boolean.parseBoolean(a.getString(2)),event->runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript("window.wipeProgress("+event.toString()+")",null);}));reply(n,result,null);break;}
                         case "view": { File selected=file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
