@@ -45,7 +45,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
                 continue
             if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
-            if tap and (node.get("clickable") != "true" or node.get("class") != "android.widget.Button"):
+            if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") != "android.widget.Button"):
                 # Ignore accessibility containers with all descendant text.
                 continue
             bounds = re.findall(r"\d+",node.get("bounds",""))
@@ -57,6 +57,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
                 continue
             if tap:
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
+                time.sleep(.35)
             return
         if scroll and clipped:
             scroll_results()
@@ -197,9 +198,9 @@ print("Cleanup removed one fixture, and the retained file matches the original h
 # Version quarantine and non-overwriting restore, against emulator fixtures only.
 find("Wróć do wyników",tap=True,scroll=True)
 find("Wersje",tap=True,exact=True,scroll=True)
-# Sticky footer can cover the version detail button. Scroll it above the footer.
-scroll_results()
+# The mobile action bar now has its own layout row, outside the scroll area.
 find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
+find("Wybrana wersja do zachowania",exact=True)
 find("Do kwarantanny",tap=True,exact=True,scroll=True)
 find("Dodaj do planu",tap=True,scroll=True)
 find("Wróć do sprzątania",tap=True,scroll=True)

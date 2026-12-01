@@ -34,6 +34,11 @@ const {chromium}=require('playwright-core');
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
   await page.getByText('1 dostępnych plików',{exact:true}).waitFor();
+  if(mobile){
+    assert.equal(await page.locator('body>.sticky-actions').count(),1);
+    const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
+    assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
+  }
   assert.equal(await page.locator('.section-toggle').count(),3);
   assert.equal(await page.locator('.section-list:visible').count(),0);
   await page.getByRole('button',{name:'Kopie',exact:true}).click();
@@ -41,6 +46,7 @@ const {chromium}=require('playwright-core');
   await page.screenshot({path:'screens/'+name+'-sprzatanie.png'});
   await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).click();
   await page.locator('.location').first().waitFor();assert.equal(await page.locator('.location').count(),2);
+  assert.equal(await page.locator('body>.sticky-actions').count(),0);
   await page.screenshot({path:'screens/'+name+'-kopie.png'});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'layout exceeds '+name+' viewport');
   if(!mobile){
