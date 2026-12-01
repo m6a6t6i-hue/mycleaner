@@ -16,6 +16,8 @@ static class Program
             a.Position=0;
             if(Files.Equal(a,c))return 1;
             var recovered=RecoveryEngine.Parse("r/r * 42-128-1:\told.txt\t2020-01-01\t2020-01-01\t2020-01-01\t2020-01-01\t12\t0\t0");if(recovered?.size!=12||recovered.id!="42-128-1"||RecoveryEngine.Parse("r/r 42:\tactive.txt")!=null)return 6;
+            if(!RecoveryEngine.DeepCommands("jpg,pdf").EndsWith("jpg,enable,pdf,enable,wholespace,search"))return 7;
+            try{RecoveryEngine.DeepCommands("jpg,search");return 8;}catch(IOException){}
             var temp=Directory.CreateTempSubdirectory("Myleaner-test");
             try {
                 string p=Path.Combine(temp.FullName,"source.txt"),q=Path.Combine(temp.FullName,"moved.txt");
@@ -181,8 +183,18 @@ class Window:Form
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}
                 else if(op=="historySet"){if(args[0].Length>32768)throw new IOException("Historia jest zbyt duża.");using var json=JsonDocument.Parse(args[0]);if(json.RootElement.ValueKind!=JsonValueKind.Array||json.RootElement.GetArrayLength()>50)throw new IOException("Nieprawidłowa historia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("OperationHistory",args[0]);result=true;}
-                else if(op=="recoveryInfo")result=new{configured=recovery.Configured,drives=recovery.Drives()};
+                else if(op=="recoveryInfo")result=new{configured=recovery.Configured,deepConfigured=recovery.DeepConfigured,drives=recovery.Drives()};
                 else if(op=="recoveryConfigure"){using var dlg=new OpenFileDialog{Filter="The Sleuth Kit (fls.exe)|fls.exe",CheckFileExists=true};if(dlg.ShowDialog(this)==DialogResult.OK)recovery.Configure(dlg.FileName);result=recovery.Configured;}
+                else if(op=="recoveryDeepConfigure"){using var dlg=new OpenFileDialog{Filter="PhotoRec (photorec_win.exe)|photorec_win.exe",CheckFileExists=true};if(dlg.ShowDialog(this)==DialogResult.OK)recovery.ConfigureDeep(dlg.FileName);result=recovery.DeepConfigured;}
+                else if(op=="recoveryDeep"){
+                    bool image=args[0]=="image";
+                    if(image){using var input=new OpenFileDialog{Filter="Obrazy RAW (*.img;*.dd;*.raw)|*.img;*.dd;*.raw",CheckFileExists=true};if(input.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}recovery.SelectImage(input.FileName,0);}
+                    else recovery.SelectDrive(args[0]);
+                    using var dlg=new FolderBrowserDialog{Description="Wybierz inny fizyczny nośnik dla odzyskanych danych"};
+                    if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}
+                    using var token=new CancellationTokenSource();recovering=token;
+                    try{result=await Task.Run(()=>recovery.DeepRestore(dlg.SelectedPath,args[1],image,token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.deepRecoveryProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{recovering=null;}
+                }
                 else if(op=="recoveryScan"){if(args[0]=="image"){using var dlg=new OpenFileDialog{Filter="Obrazy RAW (*.img;*.dd;*.raw)|*.img;*.dd;*.raw",CheckFileExists=true};if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}recovery.SelectImage(dlg.FileName,long.Parse(args[1]));}else recovery.SelectDrive(args[0]);using var token=new CancellationTokenSource();recovering=token;try{result=await Task.Run(()=>recovery.Scan(token.Token));}finally{recovering=null;}}
                 else if(op=="recoveryRestore"){using var dlg=new FolderBrowserDialog{Description="Wybierz inny wolumin docelowy"};if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}using var token=new CancellationTokenSource();recovering=token;try{result=await Task.Run(()=>recovery.Restore(args,dlg.SelectedPath,token.Token));}finally{recovering=null;}}
                 else if(op=="trashList")result=ReadRecycleBin();

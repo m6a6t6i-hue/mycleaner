@@ -8,7 +8,7 @@ namespace Myleaner;
 sealed class RecoveryEngine
 {
     public record Candidate(string id,string path,long size,string status);
-    string? toolDir,source,sourceRoot;
+    string? toolDir,source,sourceRoot,photoExe;
     long offset;
     long imageLength,imageTime;
     HashSet<uint>? sourceDisks;
@@ -25,6 +25,12 @@ sealed class RecoveryEngine
     readonly Dictionary<string,Candidate> candidates=new();
     static readonly Regex Entry=new(@"^r/[r-]\s+\*\s+(\d+(?:-\d+-\d+)?):\s+(.+)$",RegexOptions.CultureInvariant);
     public bool Configured=>toolDir!=null&&File.Exists(Path.Combine(toolDir,"fls.exe"))&&File.Exists(Path.Combine(toolDir,"icat.exe"));
+    public bool DeepConfigured=>photoExe!=null&&File.Exists(photoExe);
+    public void ConfigureDeep(string exe){
+        if(!Path.GetFileName(exe).Equals("photorec_win.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Wybierz photorec_win.exe z oficjalnej paczki TestDisk / PhotoRec.");
+        if(!File.Exists(exe))throw new IOException("Brak silnika PhotoRec.");
+        photoExe=Path.GetFullPath(exe);
+    }
     public void Configure(string fls){
         if(!Path.GetFileName(fls).Equals("fls.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Wybierz fls.exe z oficjalnej paczki The Sleuth Kit.");
         var dir=Path.GetDirectoryName(Path.GetFullPath(fls))!;
@@ -109,5 +115,67 @@ sealed class RecoveryEngine
             }catch(Exception ex){results.Add(new{path=partial,status=ex.Message});}
         }
         return new{complete,total=ids.Length,bytes,folder=batch,cancelled=ct.IsCancellationRequested,rows=results};
+    }
+
+    public static string DeepCommands(string types){
+        string[] formats=types.Split(',',StringSplitOptions.RemoveEmptyEntries);
+        if(formats.Length==0||formats.Length>10||formats.Any(x=>!new[]{"jpg","png","pdf","zip","mov","mp3","riff","doc","tif","txt"}.Contains(x))||formats.Distinct().Count()!=formats.Length)
+            throw new IOException("Wybierz obsługiwane typy danych.");
+        return "partition_none,options,keep_corrupted_file_no,paranoid,fileopt,everything,disable,"+string.Join(",",formats.Select(x=>x+",enable"))+",wholespace,search";
+    }
+    public async Task<object> DeepRestore(string folder,string types,bool image,CancellationToken ct,Action<object> progress){
+        if(!DeepConfigured||source==null||sourceRoot==null||sourceDisks==null)throw new IOException("Wybierz silnik i źródło.");
+        var root=Path.GetPathRoot(Path.GetFullPath(folder));
+        if(root==null||!Directory.Exists(folder)||!PhysicalDisks(sourceRoot).SetEquals(sourceDisks)||PhysicalDisks(root).Overlaps(sourceDisks))
+            throw new IOException("Wybierz inny fizyczny nośnik. Nie można zapisywać na źródle.");
+        for(var d=new DirectoryInfo(folder);d!=null;d=d.Parent)if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Katalog docelowy zawiera przekierowanie.");
+        string input;
+        if(image){
+            if(offset!=0||source.StartsWith(@"\\.\",StringComparison.Ordinal))throw new IOException("Wybierz obraz RAW od sektora 0.");
+            var f=new FileInfo(source);if(!f.Exists||f.Length!=imageLength||f.LastWriteTimeUtc.Ticks!=imageTime||(f.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Obraz zmienił się lub jest przekierowaniem.");
+            for(var d=f.Directory;d!=null;d=d.Parent)if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Obraz znajduje się w przekierowanym katalogu.");
+            input=source;
+        }else{
+            if(sourceDisks.Count!=1)throw new IOException("Wolumin obejmuje kilka nośników. Użyj obrazu RAW.");
+            input=@"\\.\PhysicalDrive"+sourceDisks.Single().ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        var commands=DeepCommands(types);
+        var batch=Path.Combine(folder,"Mylean-Deep-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(batch);
+        var psi=new ProcessStartInfo(photoExe!){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=batch,RedirectStandardOutput=true,RedirectStandardError=true,RedirectStandardInput=true};
+        // Run from destination: PhotoRec logs/session files must never be written to source.
+        psi.Environment["HOME"]=batch;psi.Environment["USERPROFILE"]=batch;psi.Environment["HOMEPATH"]=batch;
+        foreach(var arg in new[]{"/d",Path.Combine(batch,"recup_dir"),"/cmd",input,commands})psi.ArgumentList.Add(arg);
+        using var p=new Process{StartInfo=psi};
+        if(!p.Start())throw new IOException("Nie uruchomiono PhotoRec.");
+        using var reg=ct.Register(()=>Kill(p));
+        p.StandardInput.Close();
+        var output=p.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
+        var error=p.StandardError.BaseStream.CopyToAsync(Stream.Null);
+        (int count,long bytes,List<object> rows) Snapshot(){
+            int count=0;long bytes=0;var rows=new List<object>();
+            foreach(var dir in Directory.EnumerateDirectories(batch,"recup_dir.*",SearchOption.TopDirectoryOnly)){
+                if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)continue;
+                foreach(var path in Directory.EnumerateFiles(dir)){
+                    try{var f=new FileInfo(path);if((f.Attributes&FileAttributes.ReparsePoint)!=0||!Regex.IsMatch(f.Name,@"^[fb]\d+.*\.[A-Za-z0-9]+$",RegexOptions.IgnoreCase))continue;
+                        count++;bytes+=f.Length;if(rows.Count<500)rows.Add(new{path=f.FullName,size=f.Length,status="Odzyskany fragment – integralność niepotwierdzona"});
+                    }catch(IOException){}
+                }
+            }
+            return(count,bytes,rows);
+        }
+        string? failure=null;
+        try{
+            while(!p.HasExited){
+                if(ct.IsCancellationRequested){Kill(p);break;}
+                if(new DriveInfo(root).AvailableFreeSpace<256L*1024*1024){failure="Przerwano: rezerwa wolnego miejsca.";Kill(p);break;}
+                var s=Snapshot();progress(new{count=s.count,bytes=s.bytes});
+                await Task.Delay(1000);
+            }
+            await p.WaitForExitAsync();await Task.WhenAll(output,error);
+            if(!ct.IsCancellationRequested&&p.ExitCode!=0&&failure==null)failure="PhotoRec zakończył się z kodem "+p.ExitCode+". Sprawdź dostęp administratora i nośnik.";
+        }finally{Kill(p);}
+        var final=Snapshot();
+        return new{count=final.count,bytes=final.bytes,rows=final.rows,folder=batch,cancelled=ct.IsCancellationRequested,error=failure,limited=final.count>final.rows.Count};
     }
 }

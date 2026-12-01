@@ -2,6 +2,6 @@ plugins { id 'com.android.application' version '8.7.3' }
 android {
  namespace 'dev.kanik.myleaner'
  compileSdk 35
- defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 35; versionName '0.2.31' }
+ defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 36; versionName '0.2.32' }
  sourceSets.main.assets.srcDirs = ['../../app']
 }
