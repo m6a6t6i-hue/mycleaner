@@ -47,6 +47,7 @@ public final class Main extends Activity {
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
                 if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op));return;}
                 if("recoveryImageScan".equals(op)||"recoveryImageCopy".equals(op)){runOnUiThread(()->pickImage(n,op,a));return;}
+                if("benchmarkStart".equals(op)){runOnUiThread(()->startOperation(n,"benchmark",a));return;}
                 if("recoveryCopy".equals(op)){runOnUiThread(()->startOperation(n,op,a));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}

@@ -41,8 +41,8 @@ public final class OperationService extends Service {
     static synchronized String start(Context c,String kind,JSONArray args)throws Exception{
         initialize(c);
         if(busy())throw new IOException("Inna operacja już trwa.");
-        if(!Arrays.asList("scan","cleanup","wipe","recoveryScan","recoveryCopy","recoveryImageScan","recoveryImageCopy").contains(kind))throw new IOException("Nieznana operacja.");
-        if(!kind.equals("wipe")&&!kind.startsWith("recoveryImage")&&!allowed(c))throw new IOException("Brak dostępu do plików.");
+        if(!Arrays.asList("scan","cleanup","wipe","recoveryScan","recoveryCopy","recoveryImageScan","recoveryImageCopy","benchmark").contains(kind))throw new IOException("Nieznana operacja.");
+        if(!kind.equals("wipe")&&!kind.equals("benchmark")&&!kind.startsWith("recoveryImage")&&!allowed(c))throw new IOException("Brak dostępu do plików.");
         Job previous=job,j=new Job(kind,args);job=j;
         try{c.startForegroundService(new Intent(c,OperationService.class));}
         catch(RuntimeException ex){job=previous;throw ex;}
@@ -58,7 +58,7 @@ public final class OperationService extends Service {
     static void cancel(){Job j=job;if(j==null||j.done)return;j.stop.set(true);if(j.kind.equals("wipe"))wipe.cancel();if(j.kind.equals("scan")&&j.thread!=null)j.thread.interrupt();}
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onCreate(){super.onCreate();initialize(this);NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Operacje Mylean",NotificationManager.IMPORTANCE_LOW));}
-    private String title(Job j){return j.kind.equals("scan")?"Skanowanie pamięci":j.kind.equals("cleanup")?"Sprzątanie pamięci":j.kind.equals("recoveryImageScan")?"Analiza obrazu nośnika":j.kind.equals("recoveryImageCopy")?"Odzyskiwanie z obrazu":j.kind.equals("recoveryScan")?"Wyszukiwanie danych do odzyskania":j.kind.equals("recoveryCopy")?"Odzyskiwanie plików":"Nadpisywanie wolnego miejsca";}
+    private String title(Job j){return j.kind.equals("benchmark")?"Test prędkości pamięci":j.kind.equals("scan")?"Skanowanie pamięci":j.kind.equals("cleanup")?"Sprzątanie pamięci":j.kind.equals("recoveryImageScan")?"Analiza obrazu nośnika":j.kind.equals("recoveryImageCopy")?"Odzyskiwanie z obrazu":j.kind.equals("recoveryScan")?"Wyszukiwanie danych do odzyskania":j.kind.equals("recoveryCopy")?"Odzyskiwanie plików":"Nadpisywanie wolnego miejsca";}
     private Notification notification(Job j,boolean finished){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,OperationService.class).setAction(ACTION_STOP).setData(android.net.Uri.parse("mylean://operation/"+j.id)),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
@@ -84,7 +84,8 @@ public final class OperationService extends Service {
     private void publish(Job j,JSONObject p){j.progress=p;long now=SystemClock.elapsedRealtime();if(now-lastNotice>=750){lastNotice=now;try{getSystemService(NotificationManager.class).notify(NOTICE,notification(j,false));}catch(Exception ignored){}}}
     private void execute(Job j){
         try{
-            if(j.kind.equals("scan"))j.result=scan(j);
+            if(j.kind.equals("benchmark")){j.result=BenchmarkEngine.run(this,j.args.getInt(0),j.stop,p->publish(j,p));history("benchmark",j.result.optLong("written"),1,j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
+            else if(j.kind.equals("scan"))j.result=scan(j);
             else if(j.kind.equals("cleanup")){recovery.reset();imageRecovery.reset();j.result=cleanup(j);}
             else if(j.kind.equals("recoveryImageScan"))j.result=imageRecovery.scan(android.net.Uri.parse(j.args.getString(0)),j.stop,p->publish(j,p));
             else if(j.kind.equals("recoveryImageCopy")){j.result=imageRecovery.copy(android.net.Uri.parse(j.args.getString(0)),j.args.getJSONArray(1),j.stop,p->publish(j,p));history("recovery",j.result.optLong("bytes"),j.result.optInt("complete"),j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}

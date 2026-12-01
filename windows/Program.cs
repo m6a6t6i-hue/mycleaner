@@ -27,7 +27,7 @@ static class Program
                 if(File.Exists(p)||File.ReadAllText(q)!="fixture")return 2;
                 using(var stream=Native.OpenForMove(q))Native.DeleteChecked(stream);
                 if(File.Exists(q))return 3;
-                return WindowsCleanup.SelfTest();
+                int benchmark=BenchmarkEngine.SelfTest(temp.FullName);return benchmark==0?WindowsCleanup.SelfTest():benchmark;
             }finally{temp.Delete(true);}
         }
         ApplicationConfiguration.Initialize();
@@ -224,7 +224,7 @@ class Files
 }
 class Window:Form
 {
-    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;CancellationTokenSource? cleaning;readonly WindowsCleanup cleanup=new();bool busy;
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;CancellationTokenSource? cleaning;CancellationTokenSource? benchmarking;readonly WindowsCleanup cleanup=new();bool busy;
     static string ThemeMode(){try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");return key?.GetValue("Theme") as string??"system";}catch{return "system";}}
     static bool DarkSystem(){try{return (int)(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)??1)==0;}catch{return false;}}
     public int Result {get;private set;}
@@ -232,7 +232,7 @@ class Window:Form
         if(smoke)Result=4;
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
-        FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();cleaning?.Cancel();};
+        FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();cleaning?.Cancel();benchmarking?.Cancel();};
         Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
@@ -245,6 +245,7 @@ class Window:Form
             view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
             view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
               using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
+              if(m.GetProperty("op").GetString()=="benchmarkCancel"){benchmarking?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="cleanupCancel"){cleaning?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="recoveryCancel"){recovering?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="wipeCancel"){wiping?.Cancel();Reply(n,true,null);return;}
@@ -274,6 +275,12 @@ class Window:Form
                 else if(op=="windowsCleanup"){
                     using var token=new CancellationTokenSource();cleaning=token;
                     try{result=await Task.Run(()=>cleanup.Run(files,args,token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.windowsCleanupProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{cleaning=null;}
+                }
+                else if(op=="benchmarkStart"){
+                    using var dlg=new FolderBrowserDialog{Description="Wybierz katalog na dysku do testowania"};
+                    if(dlg.ShowDialog(this)!=DialogResult.OK){Reply(n,null,null);return;}
+                    using var token=new CancellationTokenSource();benchmarking=token;
+                    try{result=await Task.Run(()=>BenchmarkEngine.Run(dlg.SelectedPath,int.Parse(args[0]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.benchmarkProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{benchmarking=null;}
                 }
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}

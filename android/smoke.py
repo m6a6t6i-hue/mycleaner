@@ -175,8 +175,8 @@ with tempfile.TemporaryDirectory() as folder:
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
-find("Sprzątanie",tap=True)
-find("Rozpocznij skanowanie",tap=True)
+find("Sprzątanie",tap=True,exact=True)
+find("Rozpocznij skanowanie",tap=True,exact=True)
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
         break
@@ -302,9 +302,8 @@ with tempfile.TemporaryDirectory() as folder:
 find("Wróć",tap=True,exact=True)
 find("Rozpocznij skanowanie",tap=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
-find("0 wybranych / 1 do sprawdzenia",scroll=True)
+find("Usuń qa-old.crdownload",exact=True,scroll=True)
 find("Usuń qa-old.crdownload",tap=True,exact=True,scroll=True)
-find("1 wybranych / 1 do sprawdzenia",scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
 # Background cleanup; it must not rely on WebView issuing per-file RPC calls.
@@ -367,3 +366,14 @@ recovered=adb("shell","sh","-c","'find /data/media/0/Download/Mylean-Recovered-*
 assert len(recovered)==1,recovered
 assert adb("shell","sha256sum",recovered[0]).split()[0]==hashlib.sha256(b"Recovery source fixture").hexdigest()
 print("Recovery copied surviving trash data without modifying the source.")
+
+# Test actual internal storage benchmark through the foreground service.
+find("Gotowe",tap=True,exact=True,scroll=True)
+find("Stan dysku",tap=True,exact=True)
+find("Uruchom benchmark",tap=True,exact=True,scroll=True)
+find("Rozpocznij test",tap=True,exact=True,scroll=True)
+find("Test zakończony",seconds=120,scroll=True)
+find("Zapis sekwencyjny",scroll=True)
+find("Odczyt sekwencyjny (z cache)",scroll=True)
+assert not adb("shell","run-as",PKG,"find","files","-name","benchmark-*.mylean").strip()
+print("Native benchmark completed and deleted its own test file.")

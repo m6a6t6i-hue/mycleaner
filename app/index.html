@@ -662,11 +662,11 @@ async function runAndroidCleanup(plan,versions=[],trash=[],temporary=[]){
 }
 async function androidOperation(kind,start,existing=null){
  if(locked)return;locked=true;document.querySelectorAll('body>.sticky-actions').forEach(e=>e.remove());document.body.classList.remove('has-cleanup-footer');
- tab=kind.startsWith('recovery')?'Odzyskiwanie plików':kind==='wipe'?'Czyszczenie dysku':kind==='scan'&&tab==='Stan dysku'?'Stan dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
+ tab=kind==='benchmark'?'Stan dysku':kind.startsWith('recovery')?'Odzyskiwanie plików':kind==='wipe'?'Czyszczenie dysku':kind==='scan'&&tab==='Stan dysku'?'Stan dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
  const host=by('body');host.replaceChildren();
  let progress,status,stop,id;
  if(kind==='scan'){progressPanel();stop=el('button','Zatrzymaj',host,'danger')}
- else{const p=card();el('h2',kind==='recoveryImageScan'?'Analiza obrazu RAW':kind==='recoveryScan'?'Wyszukiwanie danych':kind==='recoveryCopy'||kind==='recoveryImageCopy'?'Odzyskiwanie plików':kind==='wipe'?'Nadpisywanie w toku':'Sprzątanie',p);progress=el('progress',null,p,'operation-progress');status=el('p','Przygotowanie…',p);stop=el('button','Zatrzymaj',p,'danger')}
+ else{const p=card();el('h2',kind==='benchmark'?'Test prędkości':kind==='recoveryImageScan'?'Analiza obrazu RAW':kind==='recoveryScan'?'Wyszukiwanie danych':kind==='recoveryCopy'||kind==='recoveryImageCopy'?'Odzyskiwanie plików':kind==='wipe'?'Nadpisywanie w toku':'Sprzątanie',p);progress=el('progress',null,p,'operation-progress');status=el('p','Przygotowanie…',p);stop=el('button','Zatrzymaj',p,'danger')}
  stop.onclick=()=>{stop.disabled=true;rpc('operationCancel').catch(e=>{by('msg').textContent=e.message;stop.disabled=false})};
  try{
   id=existing?.id||await start();if(!id){locked=false;if(kind==='recoveryImageCopy'){const previous=await rpc('operationSnapshot');if(previous?.kind==='recoveryImageScan'&&previous.result){host.replaceChildren();showImageRecovery(host,previous.result,previous.id);return}}render();return}
@@ -684,6 +684,7 @@ async function androidOperation(kind,start,existing=null){
   }
   if(kind==='recoveryScan'){host.replaceChildren();showAndroidRecovery(host,r,id);return}
   if(kind==='recoveryImageScan'){host.replaceChildren();showImageRecovery(host,r,id);return}
+  if(kind==='benchmark'){host.replaceChildren();showBenchmarkResult(host,r,async()=>{await rpc('operationAck',id);jump('Stan dysku')});return}
   if(kind==='cleanup')resetCleanupScan();
   host.replaceChildren();const out=card();
   if(kind==='cleanup'){
@@ -700,18 +701,18 @@ async function androidOperation(kind,start,existing=null){
  finally{clearInterval(scanTimer);locked=false}
 }
 async function attachAndroidOperation(){
- try{const j=await rpc('operationSnapshot');if(j?.id&&['scan','cleanup','wipe','recoveryScan','recoveryCopy','recoveryImageScan','recoveryImageCopy'].includes(j.kind)&&!locked)await androidOperation(j.kind,null,j)}catch(e){by('msg').textContent=e.message}
+ try{const j=await rpc('operationSnapshot');if(j?.id&&['scan','cleanup','wipe','recoveryScan','recoveryCopy','recoveryImageScan','recoveryImageCopy','benchmark'].includes(j.kind)&&!locked)await androidOperation(j.kind,null,j)}catch(e){by('msg').textContent=e.message}
 }
 function resetCleanupScan(){state=null;duplicates=[];families=[];chosen.clear();decisions.clear();copyKeepers.clear();excludedCopies.clear();excludedTrash.clear();selectedTemporary.clear();versionQueue.clear();expandedSections.clear();trashRows=null;trashScope='';phoneGroup=null;copyGroup=null;reviewSteps.clear();copyChecked.clear();viewed.clear();by('status').textContent=''}
 function categoryOf(f){const ext=base(f.path).split('.').pop().toLowerCase();for(const [n,es] of [['Zdjęcia','jpg jpeg png gif webp heic nef dng raw bmp tiff'],['Filmy','mp4 mkv mov avi webm m4v'],['Muzyka','mp3 flac wav ogg m4a aac'],['Dokumenty','pdf doc docx txt md xls xlsx ppt pptx odt csv'],['Instalatory','apk aab exe msi'],['Archiwa','zip rar 7z tar gz']])if(es.split(' ').includes(ext))return n;return 'Inne'}
 
-async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash','recovery','temporary','cleanup'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
+async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash','recovery','temporary','cleanup','benchmark'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
 async function recordHistory(kind,bytes,count,status='ok'){try{const history=await readHistory();await rpc('historySet',JSON.stringify([{kind,at:Date.now(),bytes:Math.max(0,Number(bytes)||0),count:Math.max(0,Number(count)||0),status},...history].slice(0,50)))}catch(e){by('msg').textContent='Nie zapisano historii: '+e.message}}
 
 async function renderHistory(parent){
  const p=card(parent);el('h2','Historia operacji',p);let entries;try{entries=await readHistory()}catch(e){el('p','Historia niedostępna: '+e.message,p,'warn');return}if(!p.isConnected)return;
  if(!entries.length){el('p','Brak zapisanych operacji.',p);return}
- const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza',recovery:'Odzyskiwanie plików',temporary:'Usuwanie niedokończonych pobrań',cleanup:'Sprzątanie'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
+ const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza',recovery:'Odzyskiwanie plików',temporary:'Usuwanie niedokończonych pobrań',cleanup:'Sprzątanie',benchmark:'Test prędkości nośnika'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
  for(const e of entries){const row=el('div',null,p,'disk-history-row'),left=el('div',null,row);el('b',names[e.kind],left);el('div',new Date(e.at).toLocaleString('pl-PL')+' · '+states[e.status],left);el('b',fmt(e.bytes)+' · '+e.count+(e.kind==='wipe'?' przebiegów':' plików'),row)}
  el('p','Historia lokalna · ostatnie 50 operacji. Rozmiary oznaczają zeskanowane, usunięte lub zapisane dane, nie przyrost wolnego miejsca.',p);
  button(p,'Wyczyść historię',()=>{const d=modal('Wyczyścić historię operacji?');el('p','Nie usuwa żadnych plików.',d);button(by('actions'),'Wyczyść',async()=>{await rpc('historySet','[]');by('dialog').close();render()},'danger')})
@@ -744,9 +745,29 @@ function renderDiskMap(parent,tree){
  }draw()
 }
 
+let benchmarkListener=null;
+window.benchmarkProgress=p=>{if(benchmarkListener)benchmarkListener(p)};
+function drawBenchmark(host){
+ const p=card(host);el('h2','Test prędkości nośnika',p);el('p',android?'Pamięć wewnętrzna aplikacji':'Wybierz katalog na lokalnym dysku',p);
+ const label=el('label','Rozmiar pliku testowego',p),size=el('select',null,label);size.setAttribute('aria-label','Rozmiar testu');for(const n of [64,256,512]){const o=el('option',n+' MiB',size);o.value=String(n)}size.value='256';
+ el('p','Zapis sekwencyjny z synchronizacją na nośnik, następnie odczyt. Odczyt może korzystać z pamięci podręcznej systemu.',p);
+ button(p,'Uruchom benchmark',()=>{const d=modal('Test prędkości');el('p','Test zapisze '+size.value+' MiB w nowym pliku roboczym i usunie go po zakończeniu. Nie wykonuj testu na dysku, z którego chcesz odzyskać usunięte pliki.',d,'warn');const amount=size.value;button(by('actions'),'Rozpocznij test',async()=>{by('dialog').close();if(android)await androidOperation('benchmark',()=>rpc('benchmarkStart',amount));else await runWindowsBenchmark(amount)},'primary')},'primary');
+}
+function showBenchmarkResult(host,r,done){
+ const p=card(host);el('h2',r.cancelled?'Test zatrzymany':r.partial?'Test nieukończony':'Test zakończony',p);el('p',r.label+' · '+fmt(r.testBytes),p);
+ const values=[['Zapis sekwencyjny',r.writeMBps],['Odczyt sekwencyjny (z cache)',r.readMBps]];
+ for(const [name,value] of values){const row=el('div',null,p,'row');el('b',name,row);el('strong',Number.isFinite(value)?new Intl.NumberFormat('pl',{maximumFractionDigits:1}).format(value)+' MB/s':'—',row,'op-result')}
+ el('p','Zapis obejmuje synchronizację danych. Odczyt nie omija cache systemu, więc nie jest pomiarem surowej prędkości nośnika. MB/s = 1 000 000 B/s.',p);
+ if(r.error)el('p',r.error,p,'warn');el('p',r.cleaned?'Plik roboczy usunięty.':'Nie potwierdzono usunięcia pliku roboczego.',p,r.cleaned?'':'warn');button(p,'Gotowe',done,'primary');
+}
+async function runWindowsBenchmark(amount){
+ locked=true;const host=by('body');host.replaceChildren();const p=card(host);el('h2','Test prędkości',p);const bar=el('progress',null,p);bar.max=2*Number(amount)*1048576;bar.value=0;const status=el('p','Przygotowanie…',p);const stop=el('button','Zatrzymaj',p,'danger');stop.onclick=()=>{stop.disabled=true;rpc('benchmarkCancel').catch(e=>status.textContent=e.message)};
+ benchmarkListener=e=>{bar.value=e.done;status.textContent=e.phase+' · '+fmt(e.done)+' / '+fmt(e.total)};
+ try{const r=await rpc('benchmarkStart',amount);host.replaceChildren();if(!r){locked=false;render();return}await recordHistory('benchmark',r.written,1,r.cancelled?'cancelled':r.partial?'partial':'ok');showBenchmarkResult(host,r,()=>jump('Stan dysku'))}catch(e){host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć',()=>jump('Stan dysku'))}finally{benchmarkListener=null;locked=false}
+}
 async function diskOverview(){
  const host=by('body'),p=card();el('h2','Pojemność nośnika',p);try{const c=await rpc('capacity');if(!p.isConnected)return;el('b',c.label,p);el('p',fmt(c.total-c.free)+' zajęte · '+fmt(c.free)+' wolne · '+fmt(c.total)+' łącznie',p);const bar=el('div',null,p,'diskbar');el('span',null,bar).style.width=Math.max(0,Math.min(100,(c.total-c.free)/Math.max(1,c.total)*100))+'%'}catch(e){el('p',e.message,p)}
- if(!p.isConnected)return;button(host,state?'Odśwież analizę':'Analizuj zawartość',scan,'primary');if(!state){el('p','Sprawdź, które pliki i katalogi zajmują najwięcej miejsca.',host);renderHistory(host);return}
+ if(!p.isConnected)return;drawBenchmark(host);button(host,state?'Odśwież analizę':'Analizuj zawartość',scan,'primary');if(!state){el('p','Sprawdź, które pliki i katalogi zajmują najwięcej miejsca.',host);renderHistory(host);return}
  button(host,'Znajdź plik do podglądu',()=>phonePicker(null,f=>rpc('view',f.id,'scan')),'secondary-action');
  const total=state.files.reduce((a,f)=>a+f.size,0);const stats=card();el('h2','Kategorie danych w zakresie skanu',stats);el('p',fmt(total)+' · '+state.files.length+' plików · pominięto '+state.skipped,stats);for(const g of group(state.files,categoryOf).sort((a,b)=>b.reduce((n,f)=>n+f.size,0)-a.reduce((n,f)=>n+f.size,0))){const n=g.reduce((a,f)=>a+f.size,0);el('p',categoryOf(g[0])+' · '+fmt(n),stats);const b=el('div',null,stats,'diskbar');el('span',null,b).style.width=n/Math.max(1,total)*100+'%'}
  renderDiskMap(host,diskTree(state.files,state.root));
