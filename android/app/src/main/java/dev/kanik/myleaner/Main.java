@@ -19,11 +19,13 @@ import java.util.concurrent.*;
 
 public final class Main extends Activity {
     private WebView web;
+    private WipeEngine wipe;
+    private boolean darkSystem(){return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private List<DeviceScan.Item> files=Collections.emptyList();
     private int pending=-1, viewing=-1;
     public void onCreate(Bundle state){
-        super.onCreate(state); web=new WebView(this);setContentView(web);
+        super.onCreate(state); wipe=new WipeEngine(getFilesDir());wipe.cleanStale();web=new WebView(this);setContentView(web);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);web.getSettings().setAllowFileAccess(false);
         web.setWebViewClient(new WebViewClient(){
@@ -36,9 +38,15 @@ public final class Main extends Activity {
         @JavascriptInterface public void send(String raw){
             try{
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
+                if("wipeCancel".equals(op)){wipe.cancel();reply(n,true,null);return;}
+                if("wipe".equals(op))wipe.cancelled.set(false);
                 if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
                 worker.execute(()->{try{
                     switch(op){
+                        case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
+                        case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
+                        case "wipeCapacity": reply(n,wipe.capacity(),null);break;
+                        case "wipe": {JSONObject result=wipe.run(Long.parseLong(a.getString(0)),a.getString(1).split(","),Boolean.parseBoolean(a.getString(2)),event->runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript("window.wipeProgress("+event.toString()+")",null);}));reply(n,result,null);break;}
                         case "view": { File selected=file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
                         case "zip":
                             try(InputStream x=open(file(a,0));InputStream y=open(file(a,1))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
@@ -59,7 +67,7 @@ public final class Main extends Activity {
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
-                }catch(Exception ex){reply(n,null,"Nie udało się odczytać pliku.");}});
+                }catch(Exception ex){reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}});
             }catch(JSONException ignored){}
         }
     }
@@ -124,5 +132,6 @@ public final class Main extends Activity {
         }catch(Exception ignored){}
     }
     @Override public void onBackPressed(){web.evaluateJavascript("window.goBack ? window.goBack() : false",result->{if(!"true".equals(result))super.onBackPressed();});}
-    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override public void onConfigurationChanged(android.content.res.Configuration config){super.onConfigurationChanged(config);if(web!=null)web.evaluateJavascript("window.nativeThemeChanged && window.nativeThemeChanged("+darkSystem()+")",null);}
+    @Override protected void onDestroy(){if(wipe!=null)wipe.cancel();worker.shutdownNow();super.onDestroy();}
 }

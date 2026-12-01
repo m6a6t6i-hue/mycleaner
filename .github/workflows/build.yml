@@ -85,4 +85,4 @@ jobs:
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
           mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
           sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe > SHA256SUMS.txt
-          gh release create "v0.1.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.1 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses a debug signature. Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses a debug signature. Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt

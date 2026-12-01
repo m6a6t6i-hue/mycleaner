@@ -149,27 +149,37 @@ class Files
 }
 class Window:Form
 {
-    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();bool busy;
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();CancellationTokenSource? wiping;bool busy;
+    static string ThemeMode(){try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");return key?.GetValue("Theme") as string??"system";}catch{return "system";}}
+    static bool DarkSystem(){try{return (int)(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)??1)==0;}catch{return false;}}
     public int Result {get;private set;}
     public Window(bool smoke){
         if(smoke)Result=4;
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
-        FormClosed+=(_,_)=>timeout.Dispose();
+        FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();};
         Text="Myleaner"; Width=1120;Height=760;Controls.Add(view);Shown+=async (_,_)=>{
           try{
             view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
             await view.EnsureCoreWebView2Async();
             view.CoreWebView2.Settings.AreDevToolsEnabled=false;
+            bool lastDark=DarkSystem();var themeWatch=new System.Windows.Forms.Timer{Interval=1000};
+            themeWatch.Tick+=async (_,_)=>{bool dark=DarkSystem();if(dark!=lastDark){lastDark=dark;try{await view.ExecuteScriptAsync("window.nativeThemeChanged && window.nativeThemeChanged("+(dark?"true":"false")+")");}catch{}}};
+            FormClosed+=(_,_)=>themeWatch.Dispose();themeWatch.Start();
             view.CoreWebView2.NewWindowRequested+=(_,e)=>e.Handled=true;
             view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
             view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
               using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
+              if(m.GetProperty("op").GetString()=="wipeCancel"){wiping?.Cancel();Reply(n,true,null);return;}
               if(busy){Reply(n,null,"Operacja w toku.");return;}busy=true;
               try{
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
-                if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
+                if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
+                else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
+                else if(op=="wipeCapacity")result=wipe.Capacity();
+                else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
+                else if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
                 else if(op=="view"){await Task.Yield();using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"capacity"=>files.Capacity(),"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);

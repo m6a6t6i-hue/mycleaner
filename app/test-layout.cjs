@@ -16,6 +16,10 @@ const {chromium}=require('playwright-core');
   },{mobile});
   await page.goto('file://'+process.cwd()+'/app/index.html');
   await page.getByText('91 GB',{exact:true}).waitFor();
+  assert.equal(await page.locator('.tool-tile').count(),4);
+  await page.locator('#themePicker').selectOption('dark');assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.screenshot({path:'screens/'+name+'-dark.png'});
+  await page.locator('#themePicker').selectOption('light');assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
   await page.evaluate(()=>{
     const file=(id,path,size,eligible=false)=>({id,path,size,time:1700000000000,eligible});
     const a=file('a','Umowa.pdf',3400000),b=file('b','Umowa (1).pdf',3400000,true),c=file('c','Umowa_rc3.docx',91000000),d=file('d','Umowa_final.docx',124000000);
