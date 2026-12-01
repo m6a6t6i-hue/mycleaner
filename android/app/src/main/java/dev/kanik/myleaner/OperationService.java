@@ -52,7 +52,7 @@ public final class OperationService extends Service {
           .put("progress",j.progress==null?JSONObject.NULL:j.progress).put("result",j.result==null?JSONObject.NULL:j.result)
           .put("error",j.error==null?JSONObject.NULL:j.error);
     }
-    static synchronized void ack(String id){Job j=job;if(j!=null&&j.done&&j.id.equals(id))job=null;}
+    static synchronized void ack(Context c,String id){Job j=job;if(j!=null&&j.done&&j.id.equals(id)){job=null;c.getSystemService(NotificationManager.class).cancel(NOTICE);}}
     static void cancel(){Job j=job;if(j==null||j.done)return;j.stop.set(true);if(j.kind.equals("wipe"))wipe.cancel();if(j.kind.equals("scan")&&j.thread!=null)j.thread.interrupt();}
     @Override public IBinder onBind(Intent intent){return null;}
     @Override public void onCreate(){super.onCreate();initialize(this);NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel(CHANNEL,"Operacje Mylean",NotificationManager.IMPORTANCE_LOW));}
@@ -118,7 +118,7 @@ public final class OperationService extends Service {
     private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
     private JSONObject cleanup(Job j)throws Exception{
         JSONArray copies=j.args.getJSONArray(0),versions=j.args.getJSONArray(1),bin=j.args.getJSONArray(2);
-        int total=copies.length()+versions.length()+bin.length();if(total<1||total>30000)throw new IOException("Nieprawidłowa liczba operacji.");
+        int total=copies.length()+versions.length()+bin.length();if(total<1||total>30000||copies.length()>10000)throw new IOException("Nieprawidłowa liczba operacji.");
         if(!allowed(this))throw new IOException("Brak dostępu.");
         Set<Integer> targets=new HashSet<>(),copyTargets=new HashSet<>(),versionKeepers=new HashSet<>();Set<String> trashIds=new HashSet<>();
         for(int i=0;i<copies.length();i++){JSONArray p=copies.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);if(f<0||k<0||f>=files.size()||k>=files.size()||f==k||!targets.add(f))throw new IOException("Nieprawidłowy plan kopii.");copyTargets.add(f);}

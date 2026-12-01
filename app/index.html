@@ -639,7 +639,7 @@ async function runAndroidCleanup(plan,versions=[],trash=[]){
 }
 async function androidOperation(kind,start,existing=null){
  if(locked)return;locked=true;document.querySelectorAll('body>.sticky-actions').forEach(e=>e.remove());document.body.classList.remove('has-cleanup-footer');
- tab=kind==='wipe'?'Czyszczenie dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
+ tab=kind==='wipe'?'Czyszczenie dysku':kind==='scan'&&tab==='Stan dysku'?'Stan dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
  const host=by('body');host.replaceChildren();
  let progress,status,stop,id;
  if(kind==='scan'){progressPanel();stop=el('button','Zatrzymaj',host,'danger')}
