@@ -36,3 +36,6 @@ Brak utraty danych poza jawnie potwierdzonymi operacjami, zmiana pliku po skanie
 
 ## Etap wdrożeniowy: Android — usuwanie identycznych kopii
 Gałąź feature/android-cleanup: jawne potwierdzenie listy, ponowna walidacja natywna identyfikatorów, lokalizacji, SHA-256 ze skanu, zawartości bajt po bajcie i metadanych. Żaden zachowywany plik nie może być równocześnie celem usunięcia. Trwałe usuwanie wyłącznie w publicznych katalogach pamięci głównej; wersje, chronione ścieżki, kosz i karta SD poza tym etapem. Raportuje rozmiary usuniętych plików (nie pomiar przyrostu wolnych bloków). Anulowanie zatrzymuje kolejne operacje, nie cofa wykonanych. Kwarantanna, odzyskiwanie i sprzątanie wersji pozostają do osobnego wdrożenia. Testy gałęzi bez publikowania release.
+
+## 0.2.26 — stan dysku i historia
+Wspólna mapa zajętości pozwala przechodzić przez podkatalogi i przeglądać pliki, pokazując sumy rekurencyjne wyłącznie w zakresie skanu. Historia lokalna przechowuje do 50 zagregowanych wyników analizy, usuwania kopii Android i nadpisywania, bez nazw plików. Historia nie jest dziennikiem audytowym i może być wyczyszczona. SMART i benchmark pozostają do wdrożenia.
