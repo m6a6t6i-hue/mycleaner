@@ -20,6 +20,7 @@ import java.util.concurrent.*;
 public final class Main extends Activity {
     private WebView web;
     private WipeEngine wipe;
+    private final VersionVault versionVault=new VersionVault();
     private final java.util.concurrent.atomic.AtomicBoolean cleanupStop=new java.util.concurrent.atomic.AtomicBoolean();
     private final java.util.concurrent.atomic.AtomicBoolean cleanupBusy=new java.util.concurrent.atomic.AtomicBoolean();
     private boolean darkSystem(){return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
@@ -68,6 +69,10 @@ public final class Main extends Activity {
                         }
                         case "capacity":{File disk=Environment.getExternalStorageDirectory();
                             reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
+                        case "versionReview": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.review(files,a.getInt(0),a.getInt(1)),null);break;
+                        case "versionMove": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.move(files,a.getInt(0),a.getInt(1),a.getString(2)),null);break;
+                        case "versionVault": if(!allowed())throw new IOException("Brak dostępu. Rozpocznij skanowanie pamięci.");reply(n,versionVault.list(),null);break;
+                        case "versionRestore": if(!allowed())throw new IOException("Brak dostępu.");reply(n,versionVault.restore(a.getString(0)),null);break;
                         case "trashList": reply(n,trashList(),null);break;
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
@@ -146,7 +151,7 @@ public final class Main extends Activity {
                 DeviceScan scan=new DeviceScan((event)->runOnUiThread(()->{
                     if(!isDestroyed())web.evaluateJavascript("window.scanProgress("+event.toString()+")",null);
                 }));
-                JSONObject result=scan.run(roots);files=scan.items;reply(n,result,null);
+                JSONObject result=scan.run(roots);versionVault.reset();files=scan.items;reply(n,result,null);
             }catch(Exception ex){reply(n,null,"Skan przerwany: "+ex.getMessage());}
             finally{runOnUiThread(()->pending=-1);}
         });

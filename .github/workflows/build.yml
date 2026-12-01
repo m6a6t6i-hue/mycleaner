@@ -1,7 +1,7 @@
 name: Myleaner builds
 on:
   push:
-    branches: [main, feature/android-cleanup]
+    branches: [main, feature/android-cleanup, feature/version-vault]
     paths: ['app/**','android/**','windows/**','.github/workflows/build.yml']
   workflow_dispatch:
 permissions:
