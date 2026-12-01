@@ -646,7 +646,7 @@ async function androidOperation(kind,start,existing=null){
  else{const p=card();el('h2',kind==='recoveryImageScan'?'Analiza obrazu RAW':kind==='recoveryScan'?'Wyszukiwanie danych':kind==='recoveryCopy'||kind==='recoveryImageCopy'?'Odzyskiwanie plików':kind==='wipe'?'Nadpisywanie w toku':'Sprzątanie',p);progress=el('progress',null,p,'operation-progress');status=el('p','Przygotowanie…',p);stop=el('button','Zatrzymaj',p,'danger')}
  stop.onclick=()=>{stop.disabled=true;rpc('operationCancel').catch(e=>{by('msg').textContent=e.message;stop.disabled=false})};
  try{
-  id=existing?.id||await start();if(!id){locked=false;render();return}
+  id=existing?.id||await start();if(!id){locked=false;if(kind==='recoveryImageCopy'){const previous=await rpc('operationSnapshot');if(previous?.kind==='recoveryImageScan'&&previous.result){host.replaceChildren();showImageRecovery(host,previous.result,previous.id);return}}render();return}
   let snapshot=existing;
   while(true){
    if(!snapshot)snapshot=await rpc('operationSnapshot');

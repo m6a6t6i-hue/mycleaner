@@ -31,7 +31,7 @@ final class ImageRecovery {
         // Source is opened read-only, with no writes or temporary image copies.
         try(ParcelFileDescriptor fd=context.getContentResolver().openFileDescriptor(uri,"r")){
             if(fd==null)throw new IOException("Nie można otworzyć obrazu.");
-            try(FileInputStream in=new FileInputStream(fd.getFileDescriptor())){
+            try(FileInputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){
                 FileChannel c=in.getChannel();size=c.size();if(size<=0)throw new IOException("Obraz nie obsługuje odczytu losowego.");
                 RawCarver.Result result=RawCarver.scan(c,stop,(done,total,found)->{
                     try{progress.report(new JSONObject().put("phase","Analiza obrazu RAW").put("done",done).put("total",total).put("found",found));}catch(JSONException ignored){}
@@ -52,7 +52,7 @@ final class ImageRecovery {
         int complete=0,done=0;long bytes=0;JSONArray failed=new JSONArray();
         try(ParcelFileDescriptor fd=cr.openFileDescriptor(source,"r")){
             if(fd==null)throw new IOException("Brak obrazu źródłowego.");
-            try(FileInputStream in=new FileInputStream(fd.getFileDescriptor())){
+            try(FileInputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){
                 RawCarver.Reader r=new RawCarver.Reader(in.getChannel(),stop);if(r.size!=size)throw new IOException("Rozmiar obrazu zmienił się.");
                 for(String id:selected){
                     if(stop.get())break;RawCarver.Hit h=hits.get(id);Uri output=null;

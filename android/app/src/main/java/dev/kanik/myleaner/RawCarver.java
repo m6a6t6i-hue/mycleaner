@@ -98,8 +98,8 @@ final class RawCarver {
         Reader r=new Reader(channel,stop);Result result=new Result();byte[] b=new byte[1024*1024+11];long pos=0;int attempts=0;
         try{
             while(pos<r.size&&!stop.get()){
-                int n=r.read(pos,b,0,b.length);if(n<=0)break;
-                int count=(int)Math.min(1024*1024,r.size-pos);
+                int n=r.read(pos,b,0,b.length);if(n<=0)throw new EOFException("Unexpected end of image.");
+                int count=(int)Math.min(Math.min(1024*1024,r.size-pos),n);
                 for(int i=0;i<count&&!stop.get();i++){
                     String type=null;
                     if(i+7<n&&b[i]==(byte)137&&b[i+1]==80&&b[i+2]==78&&b[i+3]==71&&b[i+4]==13&&b[i+5]==10&&b[i+6]==26&&b[i+7]==10)type="png";
