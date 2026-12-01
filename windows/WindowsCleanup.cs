@@ -48,7 +48,7 @@ sealed class WindowsCleanup {
         void Pair(string[] p,bool version){
             try{bytes+=files.DeletePair(p[0],p[1],version,stop);if(version)v++;else c++;}
             catch(OperationCanceledException){}
-            catch(Exception ex){failed.Add(new{path=p[0],error=ex.Message});}
+            catch(Exception ex){failed.Add(new{path=files.Get(p[0]).path,error=ex.Message});}
             Report(version?"Wersje":"Kopie");
         }
         try{
@@ -56,7 +56,7 @@ sealed class WindowsCleanup {
             foreach(var p in versions){if(stop.IsCancellationRequested)break;Pair(p,true);}
             foreach(var id in temporary){
                 if(stop.IsCancellationRequested)break;
-                try{bytes+=files.DeleteTemporary(id,stop);t++;}catch(OperationCanceledException){}catch(Exception ex){failed.Add(new{path=id,error=ex.Message});}Report("Pliki tymczasowe");
+                try{bytes+=files.DeleteTemporary(id,stop);t++;}catch(OperationCanceledException){}catch(Exception ex){failed.Add(new{path=files.Get(id).path,error=ex.Message});}Report("Pliki tymczasowe");
             }
             if(trash.Length>0&&!stop.IsCancellationRequested){
                 try{
@@ -87,7 +87,9 @@ sealed class WindowsCleanup {
             File.WriteAllText(keep,"changed");
             try{f.DeletePair(rows["keep.txt"],rows["a.txt"],false,CancellationToken.None);return 11;}catch(IOException){}
             if(!File.Exists(keep)||f.DeletePair(rows["b.txt"],rows["a.txt"],false,CancellationToken.None)!=4||File.Exists(b)||File.ReadAllText(a)!="same")return 12;
-            if(f.DeletePair(rows["story-v1.txt"],rows["story-v2.txt"],true,CancellationToken.None)!=3||File.Exists(v1)||File.ReadAllText(v2)!="new")return 13;
+            var result=JsonSerializer.SerializeToElement(new WindowsCleanup().Run(f,new[]{"[]",JsonSerializer.Serialize(new[]{new[]{rows["story-v1.txt"],rows["story-v2.txt"],"delete"}}),"[]","[]"},CancellationToken.None,_=>{}));
+            if(result.GetProperty("versions").GetInt32()!=1||result.GetProperty("bytes").GetInt64()!=3||File.Exists(v1)||File.ReadAllText(v2)!="new")return 13;
+            try{f.Get(rows["story-v2.txt"]);return 14;}catch(IOException){}
             return 0;
         }finally{Directory.Delete(dir,true);}
     }

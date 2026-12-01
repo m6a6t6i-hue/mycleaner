@@ -481,7 +481,7 @@ let cleanupListener=null;
 window.cleanupProgress=e=>{if(cleanupListener)cleanupListener(e)};
 function safeAndroidPath(f){return /^\/storage\/emulated\/0\/(Download|Documents|DCIM|Pictures|Movies|Music|Podcasts|Audiobooks|Recordings)\//.test(f.path)&&!protectedFile(f)&&f.size>0}
 function cleanupPath(f){return android?safeAndroidPath(f):!!f&&f.cleanupEligible===true&&!protectedFile(f)&&f.size>0}
-function canQueueVersion(f,k){if(!android)return !!k&&cleanupPath(f)&&cleanupPath(k)&&f.id!==k.id&&!!f.versionKey&&f.versionKey===k.versionKey;return !!k&&f.versionEligible!==false&&k.versionEligible!==false&&safeAndroidPath(f)&&safeAndroidPath(k)&&f.id!==k.id&&['doc','docx','odt','rtf','pdf','txt','md','xls','xlsx','ods','csv','ppt','pptx','odp','zip','7z','apk','aab','exe','msi'].includes(namedFile(f.path).ext)&&namedFile(f.path).ext===namedFile(k.path).ext}
+function canQueueVersion(f,k){if(!android)return !!k&&cleanupPath(f)&&cleanupPath(k)&&f.id!==k.id&&!!f.versionKey&&f.versionKey===k.versionKey&&!!f.versionNumber&&!!k.versionNumber&&f.versionNumber!==k.versionNumber;return !!k&&f.versionEligible!==false&&k.versionEligible!==false&&safeAndroidPath(f)&&safeAndroidPath(k)&&f.id!==k.id&&['doc','docx','odt','rtf','pdf','txt','md','xls','xlsx','ods','csv','ppt','pptx','odp','zip','7z','apk','aab','exe','msi'].includes(namedFile(f.path).ext)&&namedFile(f.path).ext===namedFile(k.path).ext}
 function validVersionQueue(estimate=cleanupEstimates(families,duplicates,trashRows)){
  const out=[],keepers=new Set([...estimate.preferred.values()].filter(Boolean).map(f=>f.id));
  for(const g of families){const k=estimate.preferred.get(g);if(!k)continue;
@@ -505,7 +505,8 @@ function androidCopyPlan(estimate,versions=validVersionQueue(estimate)){
 const excludedTrash=new Set(),selectedTemporary=new Set();
 function temporaryCandidates(files){return (files||[]).filter(f=>f.temporaryEligible===true&&f.size>0&&partialDownload(f))}
 function temporaryPlan(files){return temporaryCandidates(files).filter(f=>selectedTemporary.has(f.id))}
-function androidTrashPlan(rows){return (rows||[]).filter(f=>f.deletable===true&&f.id&&f.size>0&&!excludedTrash.has(f.id))}
+function androidTrashPlan(rows){return (rows||[]).filter(f=>f.deletable===true&&f.id&&(f.size>0||(!android&&f.count>0))&&!excludedTrash.has(f.id))}
+function trashCount(rows){return (rows||[]).reduce((n,f)=>n+(android?1:Number(f.count)||1),0)}
 
 let trashRows=null,trashScope='',trashLoading=false;
 function trashPath(f){return /(?:^|\/)Android\/\.Trash\//i.test(f.path.replace(/\\/g,'/'))}
@@ -548,7 +549,7 @@ function refreshTrashSection(){
 }
 function drawTrashSection(host,estimate){
  const planned=androidTrashPlan(trashRows),ids=new Set(planned.map(f=>f.id));
- section(host,'trash','Kosz',trashRows===null?'Sprawdzanie…':planned.length+' do usunięcia / '+trashRows.length+' dostępnych plików',trashRows===null?null:planned.reduce((n,f)=>n+f.size,0),list=>{
+ section(host,'trash','Kosz',trashRows===null?'Sprawdzanie…':trashCount(planned)+' do usunięcia / '+trashCount(trashRows)+(android?' dostępnych plików':' elementów'),trashRows===null?null:planned.reduce((n,f)=>n+f.size,0),list=>{
  el('p',trashScope||'Odczyt kosza…',list);
  if(trashRows){const box=el('div',null,list,'trash-list');for(const f of trashRows){const row=el('label',null,box,'row');if(f.deletable){const c=el('input',null,row);c.type='checkbox';c.checked=ids.has(f.id);c.setAttribute('aria-label','Usuń '+(f.name||base(f.path)));c.onchange=()=>{if(c.checked)excludedTrash.delete(f.id);else excludedTrash.add(f.id);refreshTrashSection()}}const label=el('div',null,row,'file-label');el('b',f.name||base(f.path),label);if(f.path)el('small',f.path,label);el('small',fmt(f.size||0),label)}}
  el('p',android?'Zaznaczone pliki kosza zostaną trwale usunięte.':'Opróżnienie dotyczy całego kosza wybranego dysku.',list,'action-note');
@@ -558,7 +559,7 @@ function updateAndroidPlanSummary(estimate=cleanupEstimates(families,duplicates,
  const versions=validVersionQueue(estimate),copies=androidCopyPlan(estimate,versions),trash=androidTrashPlan(trashRows);
  const temporary=temporaryPlan(state?.files),bytes=plannedDeleteBytes(copies,versions,trash,temporary),moves=versions.filter(v=>v.mode==='move').length,deletes=versions.length-moves;
  const total=by('body').querySelector('.result-total h2');if(total)total.textContent=fmt(bytes);
- const desc=by('body').querySelector('.plan-description');if(desc)desc.textContent='Do usunięcia: '+copies.length+' kopii, '+deletes+' wersji, ' +trash.length+' z kosza, '+temporary.length+' tymczasowych.'+(moves?' Kwarantanna: '+moves+' (0 B zysku).':'');
+ const desc=by('body').querySelector('.plan-description');if(desc)desc.textContent='Do usunięcia: '+copies.length+' kopii, '+deletes+' wersji, ' +trashCount(trash)+' z kosza, '+temporary.length+' tymczasowych.'+(moves?' Kwarantanna: '+moves+' (0 B zysku).':'');
  const footer=document.querySelector('.sticky-actions');if(footer){footer.querySelector('span').textContent='Do usunięcia: '+fmt(bytes);const b=footer.querySelector('button');b.disabled=trashRows===null||!(copies.length+versions.length+trash.length+temporary.length);b.onclick=async()=>{if(!locked)confirmAndroidCleanup(copies,versions,trash,temporary)}}
 }
 function drawTemporarySection(host){
@@ -576,7 +577,7 @@ function cleanupOverview(){
  const estimate=cleanupEstimates(families,duplicates,trashRows),versions=validVersionQueue(estimate),actual=androidCopyPlan(estimate,versions),trash=androidTrashPlan(trashRows);const actualIds=new Set(actual.map(p=>p.f.id));
  const temporary=temporaryPlan(state.files),versionDeletes=versions.filter(v=>v.mode==='delete'),versionMoves=versions.filter(v=>v.mode!=='delete'),deleteBytes=plannedDeleteBytes(actual,versions,trash,temporary);
  const total=card();total.classList.add('result-total');el('small','Do zwolnienia po wykonaniu planu',total);el('h2',fmt(deleteBytes),total);
- el('p','Do usunięcia: '+actual.length+' kopii, '+versionDeletes.length+' wersji, '+trash.length+' z kosza, '+temporary.length+' tymczasowych. Kwarantanna: '+versionMoves.length+' (0 B zysku).',total,'plan-description');
+ el('p','Do usunięcia: '+actual.length+' kopii, '+versionDeletes.length+' wersji, '+trashCount(trash)+' z kosza, '+temporary.length+' tymczasowych. Kwarantanna: '+versionMoves.length+' (0 B zysku).',total,'plan-description');
  el('small',android?'Niejednoznaczne wersje i chronione lokalizacje pozostają na dysku.':'Usuwanie tylko w bezpiecznych folderach użytkownika. Pozostałe lokalizacje, projekty i niejednoznaczne wersje pozostają na dysku.',total);
  el('small','Rozmiar danych w planie, nie gwarantowany przyrost wolnego miejsca.',total);
  const owner=new Map(),nested=new Map(),standalone=[];
@@ -640,7 +641,7 @@ function confirmAndroidCleanup(plan,versions=[],trash=[],temporary=[]){
  if(temporary.length){el('h2','Usuń niedokończone pobrania: '+temporary.length+' · '+fmt(temporary.reduce((n,f)=>n+f.size,0)),d);el('p','Utracisz zapisane fragmenty i możliwość wznowienia tych pobrań.',d,'warn')}
  const list=el('details',null,d);el('summary','Pełna lista operacji',list);for(const {f,k} of plan){const p=card(list);el('small','Usuń',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
  for(const {f,k,mode} of versions){const p=card(list);el('small',mode==='delete'?'Usuń trwale':'Do kwarantanny',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
- for(const f of trash){const p=card(list);el('small','Usuń z kosza',p);fileLabel(p,f)}
+ for(const f of trash){const p=card(list);el('small','Usuń z kosza',p);if(android)fileLabel(p,f);else{el('b',f.name,p);el('small',fmt(f.size)+' · '+trashCount([f])+' elementów',p)}}
  for(const f of temporary){const p=card(list);el('small','Usuń niedokończone pobranie',p);fileLabel(p,f)}
  button(by('actions'),'Potwierdzam sprzątanie',async()=>{by('dialog').close();await runAndroidCleanup(plan,versions,trash,temporary)},'danger');
 }

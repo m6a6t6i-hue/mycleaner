@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:true}],scope:'Kosz testowy'}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
+    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:true}],scope:'Kosz testowy'}:m.op==='windowsCleanup'?{bytes:10,binEstimate:0,freeBefore:100,freeAfter:110,copies:0,copyTotal:0,versions:1,versionTotal:1,temporary:0,temporaryTotal:0,trash:0,trashTotal:0,skipped:0,failed:[],partial:false,cancelled:false}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -33,7 +33,7 @@ const {chromium}=require('playwright-core');
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
-  await page.getByText('1 do usunięcia / 1 dostępnych plików',{exact:true}).waitFor();
+  await page.getByText(mobile?'1 do usunięcia / 1 dostępnych plików':'1 do usunięcia / 1 elementów',{exact:true}).waitFor();
   if(mobile){
     assert.equal(await page.locator('body>.sticky-actions').count(),1);
     const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
@@ -130,13 +130,17 @@ const {chromium}=require('playwright-core');
   }
   if(!mobile){
     await page.evaluate(()=>{
-      const old={id:'old',path:'Story-v1.txt',size:10,time:1,cleanupEligible:true,versionKey:'story'},newer={id:'new',path:'Story-v2.txt',size:20,time:2,cleanupEligible:true,versionKey:'story'};
+      const old={id:'old',path:'Story-v1.txt',size:10,time:1,cleanupEligible:true,versionKey:'story',versionNumber:'1'},newer={id:'new',path:'Story-v2.txt',size:20,time:2,cleanupEligible:true,versionKey:'story',versionNumber:'2'};
       state={root:'C:/Users/Test/Downloads',files:[old,newer],skipped:0};duplicates=[];families=[[old,newer]];decisions.clear();versionQueue.clear();trashRows=[];jump('Sprzątanie');
     });
     assert.equal(await page.locator('.result-total h2').textContent(),'10 B');
     await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
     await page.getByRole('dialog').getByText('Usuń trwale 1 wersji · 10 B',{exact:true}).waitFor();
-    await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Potwierdzam sprzątanie',exact:true}).click();
+    await page.getByText('Sprzątanie zakończone',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>state===null),true);
+    await page.getByRole('button',{name:'Gotowe',exact:true}).click();
+    await page.locator('.tool-grid').getByRole('button',{name:/Sprzątanie/}).waitFor();
   }
   assert.deepEqual(errors,[]);
   await page.close();

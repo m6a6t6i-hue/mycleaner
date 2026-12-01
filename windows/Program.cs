@@ -35,7 +35,7 @@ static class Program
         return window.Result;
     }
 }
-record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible,bool cleanupEligible=false,string? versionKey=null,bool temporaryEligible=false);
+record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible,bool cleanupEligible=false,string? versionKey=null,bool temporaryEligible=false,string? versionNumber=null);
 class Files
 {
     public static bool Equal(Stream a,Stream b)
@@ -72,7 +72,9 @@ class Files
         }catch{}
         return false;
     }
-    static string? VersionFamily(string p){
+    static string? VersionFamily(string p)=>VersionFamily(p,out _);
+    static string? VersionFamily(string p,out string? number){
+        number=null;
         string ext=Path.GetExtension(p).ToLowerInvariant();
         if(!new[]{".txt",".md",".csv",".json",".xml",".pdf",".doc",".docx",".xls",".xlsx",".ppt",".pptx",".odt",".zip",".7z",".exe",".msi",".apk",".aab"}.Contains(ext))return null;
         string stem=Path.GetFileNameWithoutExtension(p);
@@ -81,6 +83,7 @@ class Files
         var ver=m.Groups[2].Success?m.Groups[2].Value:m.Groups[3].Value;
         // Calendar-like numbers and ambiguous unmarked document revisions are not automatically deleted.
         if(ver.Split('.')[0].Length>=4||(!m.Groups[2].Success&&!new[]{".zip",".7z",".exe",".msi",".apk",".aab"}.Contains(ext)))return null;
+        var parts=ver.Split('.').Select(x=>x.TrimStart('0')).Select(x=>x.Length==0?"0":x).ToList();while(parts.Count>1&&parts[^1]=="0")parts.RemoveAt(parts.Count-1);number=string.Join('.',parts);
         return (Path.GetDirectoryName(p)+"|"+m.Groups[1].Value+"|"+m.Groups[4].Value+"|"+ext).ToLowerInvariant();
     }
     readonly Dictionary<string,Native.Identity> identities=new();
@@ -109,11 +112,11 @@ class Files
                     // Only loose numbered downloads may become candidates.
                     bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"(?: *\([1-9][0-9]{0,2}\))+\.(pdf|txt|docx|xlsx|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
-                    bool safe=false;string? version=null;bool temporary=false;
-                    if(SafeUserFile(p)&&stream.Length>0)try{identities[id]=Native.Inspect(stream);safe=true;version=VersionFamily(p);
+                    bool safe=false;string? version=null,number=null;bool temporary=false;
+                    if(SafeUserFile(p)&&stream.Length>0)try{identities[id]=Native.Inspect(stream);safe=true;version=VersionFamily(p,out number);
                         temporary=PartialDownload(p)&&Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)&&f.LastWriteTimeUtc<=DateTime.UtcNow.AddDays(-30)&&stream.Length<=256L*1024*1024;
                     }catch(IOException){}
-                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary);
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary,number);
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
@@ -137,7 +140,7 @@ class Files
         if(target==keeper||!t.cleanupEligible||!k.cleanupEligible||!identities.TryGetValue(target,out var ti)||!identities.TryGetValue(keeper,out var ki)||ti.volume==ki.volume&&ti.index==ki.index)
             throw new IOException("Niepotwierdzona para plików.");
         if(version){
-            if(t.versionKey==null||t.versionKey!=k.versionKey||VersionFamily(PathOf(target))!=t.versionKey||VersionFamily(PathOf(keeper))!=k.versionKey)
+            if(t.versionKey==null||t.versionKey!=k.versionKey||t.versionNumber==null||t.versionNumber==k.versionNumber||VersionFamily(PathOf(target),out var tn)!=t.versionKey||VersionFamily(PathOf(keeper),out var kn)!=k.versionKey||tn!=t.versionNumber||kn!=k.versionNumber)
                 throw new IOException("Brak jednoznacznej rodziny wersji.");
         }else if(t.size!=k.size||t.hash!=k.hash)throw new IOException("Kopie różnią się.");
         using var held=Checked(keeper,false);using var source=Checked(target,true);
