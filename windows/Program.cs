@@ -177,6 +177,7 @@ class Window:Form
                 object? result;
                 if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
+                else if(op=="trashList")result=ReadRecycleBin();
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
                 else if(op=="scan"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
@@ -193,6 +194,22 @@ class Window:Form
             using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
           }catch(Exception ex){if(!smoke)MessageBox.Show(ex.Message,"Myleaner");Close();}
         };
+    }
+    static object ReadRecycleBin(){
+        var rows=new List<object>();bool partial=false;
+        try{
+            var type=Type.GetTypeFromProgID("Shell.Application")??throw new IOException("Kosz niedostępny.");
+            dynamic shell=Activator.CreateInstance(type)!;
+            dynamic bin=shell.NameSpace(10);if(bin==null)throw new IOException("Kosz niedostępny.");
+            dynamic items=bin.Items();int count=items.Count;
+            for(int i=0;i<count;i++){
+                try{dynamic item=items.Item(i);if((bool)item.IsFolder){partial=true;continue;}
+                    string path=(string)item.Path;long size=Convert.ToInt64(item.Size);
+                    rows.Add(new{name=(string)item.Name,path,size});
+                }catch{partial=true;}
+            }
+            return new{rows,scope=partial?"Dostępne pliki kosza Windows; nie wszystkie elementy lub katalogi udało się odczytać.":"Pliki widoczne w koszu Windows."};
+        }catch(Exception ex){return new{rows,scope="Nie można odczytać kosza: "+ex.Message};}
     }
     void Reply(int n,object? value,string? error)=>view.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new{n,value,error}));
 }

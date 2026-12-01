@@ -57,3 +57,11 @@ assert.equal(context.productKey(apk),context.productKey(exe));
 assert.equal(context.numericRecommendation(apk,[[apk[1],apk[2]]]).keeper.id,'b');
 assert.equal(context.numericRecommendation(apk,[]).keeper,null);
 assert.equal(context.numericRecommendation(exe,[]).keeper.id,'f');
+
+const doc=[f('d1','Zanim_pozwole_ci_klamac_draft.docx',100,1),f('d2','Zanim_pozwole_ci_klamac_final.docx',200,3),f('d3','Zanim_pozwole_ci_klamac.docx',100,2)];
+assert.equal(context.numericRecommendation(doc,[]).keeper.id,'d2');
+const dust=[f('a','MLYN_ATARI_XE_V12_SPLASH_DUST-1.atr',100,2),f('b','MLYN_ATARI_XE_V12_SPLASH_DUST.atr',100,1)];
+assert.equal(context.duplicateChoice(dust).keeper.id,'b');
+const e=context.cleanupEstimates([doc],[[doc[0],doc[2]]],[],new Map(),new Map());
+assert.equal(e.versions+e.copies,100);
+assert.equal(context.duplicateGroups([[f('a','Android/.Trash/photo.jpg',100),f('b','DCIM/photo.jpg',100)]]).length,0);

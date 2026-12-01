@@ -64,12 +64,40 @@ public final class Main extends Activity {
                         }
                         case "capacity":{File disk=Environment.getExternalStorageDirectory();
                             reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
+                        case "trashList": reply(n,trashList(),null);break;
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
                 }catch(Exception ex){reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}});
             }catch(JSONException ignored){}
         }
+    }
+    private JSONObject trashList() throws JSONException {
+        Map<String,JSONObject> rows=new LinkedHashMap<>();
+        boolean queried=false;
+        if(Build.VERSION.SDK_INT>=30) {
+            for(String volume:android.provider.MediaStore.getExternalVolumeNames(this)) {
+                Bundle query=new Bundle();
+                query.putInt(android.provider.MediaStore.QUERY_ARG_MATCH_TRASHED,android.provider.MediaStore.MATCH_ONLY);
+                try(android.database.Cursor c=getContentResolver().query(android.provider.MediaStore.Files.getContentUri(volume),
+                    new String[]{"_id","_display_name","_size","_data"},query,null)){
+                    if(c==null)continue;queried=true;
+                    while(c.moveToNext()){
+                        long size=c.getLong(2);String path=c.getString(3);
+                        if(size<=0||path==null||path.isEmpty())continue;
+                        rows.put(path,new JSONObject().put("name",c.getString(1)).put("path",path).put("size",size));
+                    }
+                }catch(Exception ignored){}
+            }
+        }
+        for(DeviceScan.Item f:files){
+            String path=f.path.getAbsolutePath();
+            if(f.size>0&&path.contains("/Android/.Trash/")&&!f.path.getName().startsWith(".")&&!f.path.getName().equals("is_legacy_not_exist_file"))
+                rows.putIfAbsent(path,new JSONObject().put("name",f.path.getName()).put("path",path).put("size",f.size));
+        }
+        return new JSONObject().put("rows",new JSONArray(rows.values())).put("scope",queried?
+            "Pliki kosza widoczne w MediaStore i dostępnej pamięci. Inne aplikacje mogą mieć własny, niedostępny kosz.":
+            "Tylko dostępne pliki z katalogu Android/.Trash; pozostałe kosze mogą być niedostępne.");
     }
     private File file(JSONArray args,int index)throws Exception {return files.get(args.getInt(index)).path;}
     private boolean allowed(){

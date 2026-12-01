@@ -25,7 +25,8 @@ button,select,input:not([type=checkbox]){background:var(--surface);color:var(--i
 #homeBack{display:flex;align-items:center;justify-content:center;min-height:44px;width:44px;padding:8px;border:0;background:transparent;color:var(--ink)}#homeBack[hidden]{display:none}
 .storage{display:block;max-width:none;padding:22px}.tool-grid{max-width:none}.tool-tile{min-height:145px}.mobile .tool-tile{min-height:142px}.tool-tile .ui-icon{width:34px;height:34px}
 .mobile main{padding-bottom:20px}.start-panel{text-align:center;padding:24px 16px}.start-panel .ui-icon{width:48px;height:48px;color:var(--teal);margin:8px}.start-panel .primary{width:100%;max-width:340px;min-height:48px}.section-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.section-top h2{margin:0}.section-top button{font-size:13px}.keepbox .file-label{margin-top:5px}.detail-files .location{flex-wrap:wrap}.detail-files .file-label{flex:1;min-width:120px}.detail-files .buttons{width:100%}.detail-files select{max-width:100%}.action-note{font-size:13px;color:var(--muted)}.mobile .plan-action{bottom:0}
-.recommendation-part{padding:10px 0;border-top:1px solid var(--line);margin-top:10px}.recommendation-part p{margin:8px 0}.card h2{margin:0 0 6px}.card>.action-note{margin:8px 0}.mobile .card{padding:13px}</style></head><body><header><button id="homeBack" aria-label="Wróć" hidden></button><span class="mark">M</span><b>Mylean</b><select id="themePicker" aria-label="Motyw"><option value="system">System</option><option value="light">Jasny</option><option value="dark">Ciemny</option></select></header><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
+.recommendation-part{padding:10px 0;border-top:1px solid var(--line);margin-top:10px}.recommendation-part p{margin:8px 0}.card h2{margin:0 0 6px}.card>.action-note{margin:8px 0}.mobile .card{padding:13px}.brand-icon{width:38px;height:38px;object-fit:contain;flex:none}.result-section{border:1px solid var(--line);border-radius:12px;background:var(--surface);margin:10px 0;overflow:hidden}.section-toggle{display:flex;width:100%;border:0;align-items:center;text-align:left;gap:12px;padding:14px;min-height:66px;background:var(--surface)}.section-toggle .ui-icon{width:24px;height:24px;color:var(--teal);flex:none}.section-toggle .section-label{flex:1;display:grid;gap:3px}.section-toggle .gain{color:var(--good);font-weight:700;white-space:nowrap}.section-toggle[aria-expanded=true] .chevron-icon{transform:rotate(90deg)}.section-list{padding:0 10px 10px}.section-list[hidden]{display:none}.section-list>.card{margin:8px 0;padding:12px;border-color:var(--line);box-shadow:none}.section-list h2{font-size:16px;overflow-wrap:anywhere}.section-list .keepbox{padding:9px}.section-list .recommendation-part{padding:8px 0}.result-total h2{font-size:28px}.result-total p{margin:6px 0}.section-list .action-note{margin:4px 0}.section-toggle small{font-size:12px}.trash-list .file-label{min-width:0}.trash-list .row{padding:8px 0}
+</style></head><body><header><button id="homeBack" aria-label="Wróć" hidden></button><img class="brand-icon" alt="" src="data:image/png;base64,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"><b>Mylean</b><select id="themePicker" aria-label="Motyw"><option value="system">System</option><option value="light">Jasny</option><option value="dark">Ciemny</option></select></header><main><h1 id="title"></h1><p id="status" aria-live="polite"></p><p id="msg" role="alert"></p><section id="body"></section></main><dialog id="dialog"><section id="details"></section><div class="buttons" id="actions"></div></dialog><script>
 'use strict';
 const by=id=>document.getElementById(id), android=!!window.MyleanerAndroid;
 if(android)document.body.classList.add('mobile');
@@ -84,10 +85,11 @@ function version(path){
  return {key:title+tail+'.'+f.ext,num:stage?'':num,mark:[num,stage,index].join('/'),label:[num,stage+(index?' '+index:'')].filter(Boolean).join(' · ')};
 }
 function protectedFile(f){return f.path.replace(/\\/g,'/').split('/').some(s=>s.startsWith('.')||/^(Android|WhatsApp|Windows|Program Files(?: \(x86\))?|ProgramData|AppData|backup|backups|node_modules)$/i.test(s))}
-function duplicateGroups(groups){return groups.map(g=>g.filter(f=>f.size>0&&!base(f.path).startsWith('.'))).filter(g=>g.length>1&&g.some(f=>!protectedFile(f)))}
+function duplicateGroups(groups){return groups.map(g=>g.filter(f=>f.size>0&&!base(f.path).startsWith('.')&&!trashPath(f))).filter(g=>g.length>1&&g.some(f=>!protectedFile(f)))}
 const copyKeepers=new Map();
+function copySuffix(f,g){const n=namedFile(f.path);if(n.copy)return true;const stripped=n.stem.replace(/[-_]\d{1,3}$/,'');return stripped!==n.stem&&g.some(k=>k!==f&&namedFile(k.path).key===(stripped+'.'+n.ext).toLowerCase())}
 function duplicateChoice(g,selected=null){
- const ordered=[...g].sort((a,b)=>Number(protectedFile(a))-Number(protectedFile(b))||Number(namedFile(a.path).copy)-Number(namedFile(b.path).copy)||(a.time||0)-(b.time||0)||a.path.localeCompare(b.path));
+ const ordered=[...g].sort((a,b)=>Number(protectedFile(a))-Number(protectedFile(b))||Number(copySuffix(a,g))-Number(copySuffix(b,g))||(b.time||0)-(a.time||0)||a.path.localeCompare(b.path));
  const keeper=g.find(f=>f.id===selected)||ordered[0];
  return {keeper,candidates:g.filter(f=>f!==keeper),protected:g.filter(f=>f!==keeper&&protectedFile(f))};
 }
@@ -137,7 +139,7 @@ async function scan(){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
- duplicates=duplicateGroups(duplicates);copyKeepers.clear();families=versionFamilies(s.files);
+ duplicates=duplicateGroups(duplicates);copyKeepers.clear();expandedSections.clear();trashRows=null;trashScope='';families=versionFamilies(s.files);
  }finally{clearInterval(scanTimer);locked=false;render()}
 }
 function nav(){const back=by('homeBack');back.hidden=tab==='Przegląd';back.replaceChildren(icon('back'));back.onclick=()=>window.goBack();}
@@ -367,10 +369,14 @@ function toolsMenu(host){
 }
 function fileMeta(host,f){fileLabel(host,f)}
 function numericRecommendation(g,exact=duplicates){
- const known=g.filter(f=>version(f.path)?.num);if(!known.length)return {keeper:null,reason:'Nie można wiarygodnie ustalić najwyższego numeru.'};
+ const known=g.filter(f=>version(f.path)?.num);if(!known.length){
+ const dated=g.filter(f=>Number(f.time)>0).sort((a,b)=>b.time-a.time);
+ if(dated.length&&(!dated[1]||dated[0].time>dated[1].time))return {keeper:dated[0],reason:'Najnowsza data modyfikacji — brak numerów wersji.',byDate:true};
+ if(dated.length){const latest=dated.filter(f=>f.time===dated[0].time);if(exact.some(x=>latest.every(f=>x.some(k=>k.id===f.id))))return {keeper:duplicateChoice(latest).keeper,reason:'Najnowsza data modyfikacji; identyczne kopie.',byDate:true};}
+ return {keeper:null,reason:'Brak rozstrzygającej daty lub numeru — wybierz ręcznie.'};}
  const rank=(a,b)=>version(b.path).num.localeCompare(version(a.path).num,'pl',{numeric:true});
  const ordered=[...known].sort(rank),highest=ordered.filter(f=>rank(ordered[0],f)===0);
- if(highest.length>1&&!exact.some(x=>highest.every(f=>x.some(k=>k.id===f.id))))return {keeper:null,reason:'Najwyższy numer występuje w kilku plikach bez potwierdzonej identyczności.'};
+ if(highest.length>1&&!exact.some(x=>highest.every(f=>x.some(k=>k.id===f.id)))){const dated=[...highest].sort((a,b)=>b.time-a.time);if(dated[0].time>dated[1].time)return {keeper:dated[0],reason:'Ten sam numer; rekomendacja na podstawie najnowszej daty.',byDate:true};return {keeper:null,reason:'Ten sam numer i brak rozstrzygającej daty — wybierz ręcznie.'};}
  const keeper=duplicateChoice(highest).keeper;
  return {keeper,reason:known.length<g.length?'Najwyższy rozpoznany numer; nieoznaczone wersje wymagają sprawdzenia.':'Najwyższy rozpoznany numer wersji.'};
 }
@@ -378,25 +384,39 @@ function numericKeeper(g){return numericRecommendation(g).keeper}
 function productKey(g){const f=g.find(f=>version(f.path));if(!f)return base(g[0].path);const v=version(f.path),n=namedFile(f.path);return packages.has(n.ext)||n.ext.startsWith('tar.')?v.key.replace(/\.(?:tar\.(?:gz|xz|bz2)|[^.]+)$/,'').replace(/ (?:source|sources|src|zrodla|zrodła)$/,''):v.key}
 function variantName(g){const f=g.find(f=>version(f.path))||g[0],n=namedFile(f.path);return ({apk:'Android · APK',aab:'Android · AAB',exe:'Windows · EXE',msi:'Windows · MSI'}[n.ext]||((version(f.path)?.key||'').match(/ (source|sources|src|zrodla|zrodła)\./)?'Źródła · ':'')+n.ext.toUpperCase())}
 
+const expandedSections=new Set();
+let trashRows=null,trashScope='',trashLoading=false;
+function trashPath(f){return /(?:^|\/)Android\/\.Trash\//i.test(f.path.replace(/\\/g,'/'))}
+function cleanupEstimates(families,duplicates,trash,decisionMap=decisions,copyMap=copyKeepers){
+ const versionItems=new Map(),copyItems=new Map(),trashItems=new Map(),kept=new Set();
+ for(const g of families){const k=decisionMap.has(g[0].id)?decisionMap.get(g[0].id):numericRecommendation(g,duplicates).keeper;if(k)kept.add(k.id);else for(const f of g)kept.add(f.id)}
+ for(const g of duplicates){const r=duplicateChoice(g,copyMap.get(g[0].id));kept.add(r.keeper.id);for(const f of r.candidates)if(!protectedFile(f)&&!trashPath(f))copyItems.set(f.id,f)}
+ for(const id of kept)copyItems.delete(id);
+ for(const g of families){const k=decisionMap.has(g[0].id)?decisionMap.get(g[0].id):numericRecommendation(g,duplicates).keeper;if(k)for(const f of g)if(!kept.has(f.id)&&!copyItems.has(f.id)&&!protectedFile(f)&&!trashPath(f))versionItems.set(f.id,f)}
+ for(const f of trash||[])if(f.size>0)trashItems.set(f.path||f.id,f);
+ const sum=m=>[...m.values()].reduce((n,f)=>n+Number(f.size||0),0);
+ return {versions:sum(versionItems),copies:sum(copyItems),trash:sum(trashItems),versionItems,copyItems,trashItems};
+}
+function section(host,id,label,detail,gain,draw){
+ const p=el('section',null,host,'result-section');const toggle=button(p,'',()=>{const open=!expandedSections.has(id);if(open)expandedSections.add(id);else expandedSections.delete(id);toggle.setAttribute('aria-expanded',String(open));list.hidden=!open;if(open&&!list.dataset.ready){draw(list);list.dataset.ready='1'}},'section-toggle');
+ toggle.append(icon(id==='copies'?'Kopie':id==='versions'?'Wersje':'Kwarantanna'));
+ const lab=el('span',null,toggle,'section-label');el('b',label,lab);el('small',detail,lab);el('span',gain==null?'—':'+'+fmt(gain),toggle,'gain');const chevron=icon('chevron');chevron.classList.add('chevron-icon');toggle.append(chevron);
+ toggle.setAttribute('aria-label',label);toggle.setAttribute('aria-expanded',String(expandedSections.has(id)));
+ const list=el('div',null,p,'section-list');list.hidden=!expandedSections.has(id);if(!list.hidden){draw(list);list.dataset.ready='1'}return p;
+}
+async function loadTrash(){if(trashLoading||trashRows!==null)return;trashLoading=true;try{const r=await rpc('trashList');trashRows=Array.isArray(r?.rows)?r.rows:[];trashScope=r?.scope||'Dostępne pliki kosza.'}catch(e){trashRows=[];trashScope='Nie można odczytać kosza: '+e.message}finally{trashLoading=false;if(tab==='Sprzątanie'&&state&&!locked)render()}}
 function cleanupOverview(){
  const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');return}
  const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
- const total=card();el('h2',android?'Znaleziono '+(families.length+duplicates.length)+' grup':'Potencjalnie do odzyskania: '+fmt(sum),total);if(android)el('p','Tryb analizy: usuwanie plików w tej wersji Androida nie jest dostępne.',total);else el('p','Wybrano '+selected.length+' plików do kwarantanny. Miejsce zostanie zwolnione dopiero po trwałym usunięciu.',total);
- for(const sets of group(families,productKey)){
- const p=card(),key=productKey(sets[0]);el('h2',key==='mytify'?'Mytify':key==='myhrome'?'Myhrome':key==='mylean'||key==='myleaner'?'Mylean':key,p);
- el('small','Wersje · '+sets.reduce((n,g)=>n+g.length,0)+' plików',p);
- for(const g of sets){const r=numericRecommendation(g),keep=decisions.has(g[0].id)?decisions.get(g[0].id):r.keeper;
- const part=el('div',null,p,'recommendation-part');el('b',variantName(g)+' · '+g.length+' plików',part);
- const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep)fileMeta(k,keep);
- el('small',decisions.has(g[0].id)?'Twój wybór.':r.reason,part);
- el('p',keep?(g.length-1)+' pozostałych plików do sprawdzenia.':'0 plików do usunięcia.',part);
- button(part,'Zobacz wszystkie wersje',()=>openGroup(g,'Wersje')).setAttribute('aria-label','Zobacz wszystkie wersje: '+(g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path)))}
- }
- for(const g of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){const p=card();const suggestion=duplicateChoice(g,copyKeepers.get(g[0].id));const eligible=g.filter(f=>g.some(x=>numbered(f,x)));const pending=g.filter(f=>chosen.has(f.id));
+ const estimate=cleanupEstimates(families,duplicates,trashRows);
+ const total=card();total.classList.add('result-total');el('small','Potencjalny zysk',total);el('h2',fmt(estimate.copies+estimate.versions+estimate.trash),total);
+ el('p',android?'Podgląd rekomendacji — usuwanie niedostępne w tej wersji.':'Oszacowanie, nie ilość miejsca już zwolnionego.',total);
+ section(host,'copies','Kopie',duplicates.length+' grup',estimate.copies,list=>{
+ for(const g of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){const p=card(list);const suggestion=duplicateChoice(g,copyKeepers.get(g[0].id));const eligible=g.filter(f=>g.some(x=>numbered(f,x)));const pending=g.filter(f=>chosen.has(f.id));
  el('h2',base(suggestion.keeper.path),p);el('small','Identyczne kopie · '+g.length+' plików',p);
  const k=el('div',null,p,'keepbox');el('strong','Rekomendacja: zachowaj 1 plik',k);fileMeta(k,suggestion.keeper);
- el('b','Pozostałe kopie: '+suggestion.candidates.length+' · '+fmt(suggestion.candidates.reduce((n,f)=>n+f.size,0)),p);
+ el('b','Pozostałe kopie: '+suggestion.candidates.length+' · '+fmt(g.filter(f=>estimate.copyItems.has(f.id)).reduce((n,f)=>n+f.size,0))+' potencjalnego zysku',p);
  if(suggestion.protected.length)el('small',suggestion.protected.length+' w katalogach aplikacji lub chronionych — wymagają osobnej decyzji.',p);
  if(android){el('p','Tylko rekomendacja. Ta wersja Androida jeszcze nie usuwa plików.',p,'action-note');}
  else{
@@ -404,6 +424,29 @@ function cleanupOverview(){
  el('p',pending.length?'Rzeczywista akcja: kwarantanna '+pending.length+' plików · '+fmt(pending.reduce((n,f)=>n+f.size,0)):'Rzeczywista akcja: nic nie usuwamy.',p,'action-note');
  }
  button(p,'Zobacz wszystkie kopie',()=>openGroup(g,'Kopie')).setAttribute('aria-label','Zobacz wszystkie kopie: '+base(g[0].path))}
+
+ if(!duplicates.length)el('p','Brak identycznych kopii.',list);
+ });
+ section(host,'versions','Wersje',group(families,productKey).length+' grup',estimate.versions,list=>{
+ for(const sets of group(families,productKey)){
+ const p=card(list),key=productKey(sets[0]);el('h2',key==='mytify'?'Mytify':key==='myhrome'?'Myhrome':key==='mylean'||key==='myleaner'?'Mylean':key,p);
+ el('small','Wersje · '+sets.reduce((n,g)=>n+g.length,0)+' plików',p);
+ for(const g of sets){const r=numericRecommendation(g),keep=decisions.has(g[0].id)?decisions.get(g[0].id):r.keeper;
+ const part=el('div',null,p,'recommendation-part');el('b',variantName(g)+' · '+g.length+' plików',part);
+ const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep)fileMeta(k,keep);
+ el('small',decisions.has(g[0].id)?'Twój wybór.':r.reason,part);
+ const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);el('p',keep?'Potencjalny zysk: '+fmt(saving):'Brak rekomendacji usunięcia.',part);
+ button(part,'Zobacz wszystkie wersje',()=>openGroup(g,'Wersje')).setAttribute('aria-label','Zobacz wszystkie wersje: '+(g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path)))}
+ }
+
+ if(!families.length)el('p','Brak grup wersji.',list);
+ });
+ section(host,'trash','Kosz',trashRows===null?'Sprawdzanie…':trashRows.length+' dostępnych plików',trashRows===null?null:estimate.trash,list=>{
+ el('p',trashScope||'Odczyt kosza…',list);
+ if(trashRows){const box=el('div',null,list,'trash-list');for(const f of trashRows){const row=el('div',null,box,'row');const label=el('div',null,row,'file-label');el('b',f.name||base(f.path),label);if(f.path)el('small',f.path,label);el('small',fmt(f.size||0),label)}}
+ el('p','Opróżnianie kosza nie jest jeszcze podłączone.',list,'action-note');
+ });
+ if(trashRows===null&&!trashLoading)loadTrash();
  if(!families.length&&!duplicates.length)el('p','Nie wykryto grup wersji ani identycznych kopii.',host);
  if(state.files.length>=2)button(host,'Porównaj dowolne dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>a.id!==b.id?compare(a,b):undefined)),'secondary-action');
  if(!android){const foot=el('div',null,host,'sticky-actions');el('span','Potencjalnie: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',plan,'primary');go.disabled=!selected.length;}

@@ -114,6 +114,7 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
+find("Kopie",tap=True,exact=True)
 find("Zobacz wszystkie kopie: scan-proof",tap=True)
 find("scan-proof-A.bin")
 find("scan-proof-B.bin")
