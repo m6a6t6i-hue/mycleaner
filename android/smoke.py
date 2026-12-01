@@ -38,13 +38,34 @@ def find(label, tap=False, seconds=90):
     print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + label)
 
-adb("root")
-adb("wait-for-device")
-adb("shell","input","keyevent","KEYCODE_WAKEUP")
-adb("shell","wm","dismiss-keyguard")
-for _ in range(60):
-    if "mounted" in adb("shell","sm","list-volumes","all") and adb("shell","getprop","sys.boot_completed").strip()=="1": break
-    time.sleep(1)
+# adbd can close the transport during a root restart, even after the
+# emulator runner reports boot complete. Retry setup, not test assertions.
+def prepare_emulator():
+    last = None
+    for attempt in range(30):
+        try:
+            if adb("get-state").strip() != "device":
+                raise RuntimeError("ADB transport is not ready")
+            if adb("shell","id","-u").strip() != "0":
+                try:
+                    adb("root")
+                except subprocess.SubprocessError as exc:
+                    last = exc
+                time.sleep(2)
+                continue
+            if adb("shell","getprop","sys.boot_completed").strip() != "1":
+                raise RuntimeError("Android has not finished booting")
+            if not re.search(r"\bmounted\b", adb("shell","sm","list-volumes","all")):
+                raise RuntimeError("Shared storage is not mounted")
+            adb("shell","input","keyevent","KEYCODE_WAKEUP")
+            adb("shell","wm","dismiss-keyguard")
+            return
+        except (subprocess.SubprocessError, RuntimeError) as exc:
+            last = exc
+        time.sleep(2)
+    raise RuntimeError("Emulator did not become ready with root ADB and mounted storage") from last
+
+prepare_emulator()
 adb("install","-r","android/app/build/outputs/apk/debug/app-debug.apk")
 def seed(local, directory, name):
     target="/data/media/0/"+directory+"/QA"
@@ -90,7 +111,7 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
-find("Identyczne kopie",tap=True)
+find("Kopie",tap=True)
 # Open the group before reviewing its locations.
 try:
     find("scan-proof-A.bin",tap=True,seconds=5)
