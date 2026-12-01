@@ -15,7 +15,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class RecoveryEngine {
     interface Listener {void report(JSONObject progress);}
     private static final int LIMIT=5000, VISIT_LIMIT=100000;
-    private static final Set<String> THUMB_EXT=new HashSet<>(Arrays.asList("jpg","jpeg","png","webp"));
     private final Context context;
     private final Map<String,JSONObject> entries=new LinkedHashMap<>();
     private final Set<String> seen=new HashSet<>();
@@ -36,6 +35,9 @@ final class RecoveryEngine {
         return true;
     }
     private void add(File f,String name,String kind,String mediaId)throws Exception{
+        // Cache thumbnails have no reliable original-file linkage on public Android APIs.
+        if(!"trash".equals(kind)&&!"backup".equals(kind))return;
+        if(isThumbnailPath(f))return;
         if(entries.size()>=LIMIT){limited=true;return;}
         if(!safe(f)||!f.isFile()||f.length()<=0||!f.canRead()||!seen.add(f.getPath()))return;
         if(f.getName().equals(".nomedia")||f.getName().equals("is_legacy_not_exist_file"))return;
@@ -45,10 +47,17 @@ final class RecoveryEngine {
             .put("kind",kind).put("size",stat.st_size).put("time",f.lastModified()).put("dev",stat.st_dev).put("ino",stat.st_ino)
             .put("mediaId",mediaId==null?JSONObject.NULL:mediaId));
     }
+    private static boolean isThumbnailPath(File f){
+        for(File p=f;p!=null;p=p.getParentFile()){
+            String n=p.getName().toLowerCase(Locale.ROOT);
+            if(n.equals(".thumbnails")||n.equals("thumbnails")||n.equals(".thumbs")||n.equals("hlthumbs"))return true;
+        }
+        return false;
+    }
     private boolean candidate(File f,String kind){
         String n=f.getName().toLowerCase(Locale.ROOT);
         if(n.startsWith(".")||n.equals("is_legacy_not_exist_file"))return false;
-        if(kind.equals("thumbnail"))return THUMB_EXT.contains(VersionVault.ext(f));
+        if(isThumbnailPath(f))return false;
         if(kind.equals("backup"))return n.endsWith(".bak")||n.endsWith(".backup")||n.endsWith(".old")||n.endsWith(".orig")||n.endsWith(".zip")||n.endsWith(".7z")||n.endsWith(".tar")||n.endsWith(".gz");
         return true;
     }
@@ -86,8 +95,7 @@ final class RecoveryEngine {
         }
         // Independent of the cleanup scan and never accesses private app directories.
         walk(new File(root,"Android/.Trash"),"trash",stop,listener);
-        for(String p:Arrays.asList("DCIM/.thumbnails","Pictures/.thumbnails","Movies/.thumbnails",".thumbnails"))
-            walk(new File(root,p),"thumbnail",stop,listener);
+        // Do not enumerate ordinary thumbnail caches: absence from MediaStore is not proof of deletion.
         for(String p:Arrays.asList("Backups","Backup","Download/Backups","Download/Backup","Documents/Backups","Documents/Backup"))
             walk(new File(root,p),"backup",stop,listener);
         JSONArray rows=new JSONArray();long bytes=0;
@@ -98,7 +106,7 @@ final class RecoveryEngine {
         return new JSONObject().put("id",e.getString("id")).put("path",e.getString("path")).put("name",e.getString("name")).put("kind",e.getString("kind")).put("size",e.getLong("size")).put("time",e.getLong("time"));
     }
     private File checked(JSONObject e)throws Exception{
-        File f=new File(e.getString("path"));if(!safe(f)||!f.isFile())throw new IOException("Plik źródłowy jest niedostępny.");
+        File f=new File(e.getString("path"));if(!safe(f)||isThumbnailPath(f)||!f.isFile())throw new IOException("Plik źródłowy jest niedostępny.");
         StructStat s=Os.stat(f.getPath());
         if(s.st_dev!=e.getLong("dev")||s.st_ino!=e.getLong("ino")||s.st_size!=e.getLong("size")||f.lastModified()!=e.getLong("time"))throw new IOException("Plik zmienił się od skanowania.");
         if(!e.isNull("mediaId")){

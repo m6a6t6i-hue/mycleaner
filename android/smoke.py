@@ -354,11 +354,21 @@ with tempfile.TemporaryDirectory() as folder:
     backup=Path(folder)/"recovery-backup.bak"
     backup.write_text("Backup fixture",encoding="utf8")
     seed(backup,"Documents/Backups","recovery-backup.bak")
+    # Active image and its cache thumbnail must never be offered as deleted data.
+    photo=Path(folder)/"existing-photo.jpg"
+    photo.write_bytes(b"existing photo fixture")
+    adb("shell","mkdir","-p","/data/media/0/DCIM/.thumbnails","/data/media/0/DCIM/Camera","/data/media/0/Pictures/hlthumbs")
+    adb("push",str(photo),"/data/media/0/DCIM/Camera/existing-photo.jpg")
+    adb("push",str(photo),"/data/media/0/DCIM/.thumbnails/qa-existing-thumb.jpg")
+    adb("push",str(photo),"/data/media/0/Pictures/hlthumbs/qa-existing-hlthumb.jpg")
 find("Wróć",tap=True,exact=True)
 find("Odzyskiwanie plików",tap=True)
 find("Skanuj w poszukiwaniu danych",tap=True)
 find("recovery-proof.txt",scroll=True)
 find("recovery-backup.bak",scroll=True)
+# Recovery result count is checked via the actual UI; neither thumbnail is listed.
+tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
+assert not any("qa-existing-thumb" in (n.get("text") or "") or "qa-existing-hlthumb" in (n.get("text") or "") for n in tree.iter("node"))
 find("Wybierz recovery-proof.txt",tap=True,scroll=True)
 find("Odzyskaj wybrane (1)",tap=True,scroll=True)
 find("Zapisz kopie",tap=True,scroll=True)
