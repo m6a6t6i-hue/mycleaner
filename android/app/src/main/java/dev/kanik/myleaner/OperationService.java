@@ -59,18 +59,18 @@ public final class OperationService extends Service {
     private String title(Job j){return j.kind.equals("scan")?"Skanowanie pamięci":j.kind.equals("cleanup")?"Sprzątanie pamięci":"Nadpisywanie wolnego miejsca";}
     private Notification notification(Job j,boolean finished){
         PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,Main.class).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,OperationService.class).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,OperationService.class).setAction(ACTION_STOP).setData(android.net.Uri.parse("mylean://operation/"+j.id)),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_notify_sync).setContentTitle(title(j))
             .setContentIntent(open).setOnlyAlertOnce(true).setOngoing(!finished).setAutoCancel(finished);
         JSONObject p=j.progress;
-        if(finished){boolean partial=j.result!=null&&j.result.optBoolean("partial");String line=j.error!=null?"Operacja nieukończona":j.stop.get()?"Zatrzymano":partial?"Zakończono częściowo":"Zakończono";b.setContentText(line+" · Dotknij, aby zobaczyć wynik");}
+        if(finished){boolean partial=j.result!=null&&j.result.optBoolean("partial");String line=j.stop.get()?"Zatrzymano":j.error!=null?"Operacja nieukończona":partial?"Zakończono częściowo":"Zakończono";if(j.result!=null&&j.kind.equals("cleanup"))line+=" · "+android.text.format.Formatter.formatFileSize(this,j.result.optLong("bytes"))+" usunięto";b.setContentText(line+" · Dotknij, aby zobaczyć wynik");}
         else {String phase=p==null?"Przygotowanie…":p.optString("phase","Przetwarzanie…");long total=p==null?0:p.optLong("total",p.optLong("budget",0)),done=p==null?0:p.optLong("done",p.optLong("written",0));
             b.setContentText(j.stop.get()?"Zatrzymywanie…":phase).setProgress(100,total>0?(int)Math.min(100,Math.max(0,100.0*done/total)):0,total<=0);
             b.addAction(new Notification.Action.Builder(null,"Zatrzymaj",stop).build());}
         return b.build();
     }
     @Override public int onStartCommand(Intent intent,int flags,int startId){
-        if(intent!=null&&ACTION_STOP.equals(intent.getAction())){cancel();if(!busy())stopSelf();return START_NOT_STICKY;}
+        if(intent!=null&&ACTION_STOP.equals(intent.getAction())){Job active=job;if(active!=null&&intent.getData()!=null&&active.id.equals(intent.getData().getLastPathSegment()))cancel();if(!busy())stopSelf();return START_NOT_STICKY;}
         Job j=job;if(j==null||j.done){stopSelf();return START_NOT_STICKY;}
         if(j.started)return START_NOT_STICKY;
         j.started=true;lastNotice=0;

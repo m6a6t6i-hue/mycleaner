@@ -185,12 +185,20 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
-# Background the app immediately after granting access; the native service must finish independently.
-time.sleep(.5)
-adb("shell","input","keyevent","KEYCODE_HOME")
-time.sleep(2)
-notices=adb("shell","dumpsys","notification")
-assert PKG in notices, "Missing application notification"
+# Wait for the operation notification, then destroy only Activity (not process/service).
+for attempt in range(25):
+    notices=adb("shell","dumpsys","notification")
+    if re.search(r"NotificationRecord\([^\n]*pkg="+re.escape(PKG)+r"[^\n]*id=41",notices):
+        break
+    time.sleep(.4)
+else:
+    raise RuntimeError("Missing Mylean operation notification")
+adb("shell","settings","put","global","always_finish_activities","1")
+try:
+    adb("shell","input","keyevent","KEYCODE_HOME")
+    time.sleep(2)
+finally:
+    adb("shell","settings","put","global","always_finish_activities","0")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("Kopie",tap=True,exact=True,scroll=True)
 find("Zobacz wszystkie kopie: scan-proof",tap=True,scroll=True)
@@ -287,6 +295,10 @@ find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie",tap=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
+# Background cleanup; it must not rely on WebView issuing per-file RPC calls.
+adb("shell","input","keyevent","KEYCODE_HOME")
+time.sleep(2)
+adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("Usunięte pliki: 1 / 1",scroll=True)
 find("Usunięte wersje: 1 / 1",scroll=True)
 find("Usunięte z kosza: 1 / 1",scroll=True)

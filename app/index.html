@@ -657,7 +657,7 @@ async function androidOperation(kind,start,existing=null){
   if(snapshot.error)throw Error(snapshot.cancelled?'Operacja zatrzymana.':snapshot.error);
   const r=snapshot.result;if(!r)throw Error('Brak wyniku operacji.');
   if(kind==='scan'){
-   resetCleanupScan();const copies=await loadPhoneScan(r);state=r;duplicates=duplicateGroups(copies);families=versionFamilies(r.files,duplicates);await rpc('operationAck',id);locked=false;render();return;
+   resetCleanupScan();const copies=await loadPhoneScan(r);state=r;duplicates=duplicateGroups(copies);families=versionFamilies(r.files,duplicates);locked=false;render();return;
   }
   if(kind==='cleanup')resetCleanupScan();
   host.replaceChildren();const out=card();
@@ -768,7 +768,6 @@ async function render(){
  if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);viewer(r,f,true);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});if(f.canPurge)button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);viewer(d,f,true,()=>confirm.disabled=false);const confirm=button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()});confirm.disabled=true})}}catch(e){el('p',e.message,p)}}
 }
 window.goBack=function(){if(by('dialog').open){by('dialog').close();return true}if(locked)return true;if(tab==='Kopie'||tab==='Wersje'){jump('Sprzątanie');return true}if(tab==='Kwarantanna'){jump('Odzyskiwanie plików');return true}if(tab!=='Przegląd'){jump('Przegląd');return true}return false};
-if(by('themePicker'))initTheme();
+if(by('themePicker')){initTheme();if(android)attachAndroidOperation()}
 render();
-if(android&&by('themePicker'))attachAndroidOperation();
 </script></body></html>
