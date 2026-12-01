@@ -227,6 +227,6 @@ assert adb("shell","cat",oldpath).strip()=="conflict"
 adb("shell","rm",oldpath)
 find("Potwierdź przywrócenie",tap=True,scroll=True)
 find("Kwarantanna jest pusta.")
-assert adb("shell","cat",oldpath).strip()=="Old version unique text"
-assert adb("shell","cat",newpath).strip()=="New version unique text"
+assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version unique text").hexdigest()
+assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 print("Version quarantine and restore preserve both unique contents.")

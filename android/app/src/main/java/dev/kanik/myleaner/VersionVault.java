@@ -2,6 +2,10 @@ package dev.kanik.myleaner;
 
 import android.os.Environment;
 import android.util.Base64;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.ErrnoException;
+import android.system.StructStat;
 import org.json.*;
 import java.io.*;
 import java.nio.file.*;
@@ -91,15 +95,53 @@ final class VersionVault {
         File target=new File(entry.getString("path"));CleanupEngine.validatePath(target);
         if(target.exists()||!target.getParentFile().isDirectory())throw new IOException("Ścieżka docelowa zajęta albo katalog nie istnieje. Nie nadpisano plików.");
         if(!payload.isFile()||payload.length()!=entry.getLong("size")||!digest(payload).equals(entry.getString("digest")))throw new IOException("Zawartość kwarantanny jest niezgodna.");
-        // CREATE_NEW is a non-overwriting reservation; keep the source until the restored copy verifies.
-        try(java.nio.channels.FileChannel channel=java.nio.channels.FileChannel.open(target.toPath(),StandardOpenOption.CREATE_NEW,StandardOpenOption.WRITE)){
-            OutputStream out=java.nio.channels.Channels.newOutputStream(channel);
-            try(InputStream in=new FileInputStream(payload)){byte[] b=new byte[131072];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
-            channel.force(true);
-        }
-        if(!digest(target).equals(entry.getString("digest")))throw new IOException("Przywrócona kopia nie przeszła weryfikacji. Oryginał pozostaje w kwarantannie.");
+        // Use the Android POSIX API directly: the FileChannel close path can report EIO
+        // on emulated shared storage. O_EXCL guarantees an existing destination is untouched.
+        StructStat created=copyExclusive(payload,target);
+        CleanupEngine.validatePath(target);
+        StructStat actual=Os.stat(target.getPath());
+        if(created.st_dev!=actual.st_dev||created.st_ino!=actual.st_ino||
+           target.length()!=entry.getLong("size")||!digest(target).equals(entry.getString("digest")))
+            throw new IOException("Przywrócona kopia nie przeszła weryfikacji. Oryginał pozostaje w kwarantannie.");
         target.setLastModified(entry.getLong("time"));
         // If deletion fails, both copies remain; the entry can be inspected later.
+        // Verify the identity again before removing the only quarantined copy.
+        CleanupEngine.validatePath(target);
+        StructStat last=Os.stat(target.getPath());
+        if(last.st_dev!=created.st_dev||last.st_ino!=created.st_ino||last.st_size!=entry.getLong("size")||
+           !digest(target).equals(entry.getString("digest")))throw new IOException("Plik docelowy zmienił się. Oryginał pozostaje w kwarantannie.");
         Files.delete(payload.toPath());manifest.delete();dir.delete();return true;
+    }
+    private static StructStat copyExclusive(File source,File target)throws Exception{
+        FileDescriptor fd;
+        try{
+            fd=Os.open(target.getPath(),OsConstants.O_RDWR|OsConstants.O_CREAT|OsConstants.O_EXCL|OsConstants.O_NOFOLLOW,0660);
+        }catch(ErrnoException ex){
+            if(ex.errno==OsConstants.EEXIST)throw new IOException("Ścieżka docelowa zajęta. Nie nadpisano plików.",ex);
+            throw new IOException("Nie można utworzyć pliku docelowego: "+ex.getMessage(),ex);
+        }
+        boolean synced=false;StructStat identity;
+        try{
+            identity=Os.fstat(fd);
+            try(InputStream in=new BufferedInputStream(new FileInputStream(source))){
+                byte[] buffer=new byte[131072];int n;
+                while((n=in.read(buffer))!=-1){
+                    int at=0;while(at<n){int written=Os.write(fd,buffer,at,n-at);if(written<=0)throw new IOException("Niepełny zapis.");at+=written;}
+                }
+            }
+            Os.fsync(fd);synced=true;
+        }catch(Exception ex){
+            throw new IOException("Zapis lub synchronizacja nieudana. Oryginał pozostaje w kwarantannie: "+ex.getMessage(),ex);
+        }finally{
+            try{Os.close(fd);}catch(ErrnoException ex){
+                if(synced&&ex.errno==OsConstants.EIO){
+                    // Some FUSE implementations return EIO on release even after a successful
+                    // fsync. The caller MUST independently reopen, hash and check identity.
+                    android.util.Log.w("MyleanVault","EIO after fsync; verifying destination independently",ex);
+                }else if(synced)throw new IOException("Nie udało się zamknąć pliku docelowego: "+ex.getMessage(),ex);
+                else android.util.Log.w("MyleanVault","Close after failed write",ex);
+            }
+        }
+        return identity;
     }
 }
