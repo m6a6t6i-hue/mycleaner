@@ -24,6 +24,7 @@ public final class Main extends Activity {
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
 
     private int pending=-1, viewing=-1;
+    private String pendingKind="scan";
     public void onCreate(Bundle state){
         super.onCreate(state); OperationService.initialize(this);wipe=OperationService.wipe;web=new WebView(this);setContentView(web);
         web.getSettings().setJavaScriptEnabled(true);
@@ -42,7 +43,8 @@ public final class Main extends Activity {
                 if("operationSnapshot".equals(op)){reply(n,OperationService.snapshot(),null);return;}
                 if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
-                if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
+                if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op));return;}
+                if("recoveryCopy".equals(op)){runOnUiThread(()->startOperation(n,op,a));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}
                 worker.execute(()->{try{
@@ -53,7 +55,8 @@ public final class Main extends Activity {
                         case "historySet": {String value=a.getString(0);if(value.length()>32768||new JSONArray(value).length()>50)throw new IOException("Nieprawidłowa historia.");if(!getPreferences(0).edit().putString("operationHistory",value).commit())throw new IOException("Nie zapisano historii.");reply(n,true,null);break;}
                         case "wipeCapacity": reply(n,wipe.capacity(),null);break;
 
-                        case "view": { File selected=file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
+                        case "recoveryPreview":
+                        case "view": { File selected=op.equals("recoveryPreview")?OperationService.recovery.preview(a.getString(0)):file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
                         case "zip":
                             try(InputStream x=open(file(a,0));InputStream y=open(file(a,1))){reply(n,Archives.diff(getCacheDir(),x,y),null);}break;
                         case "equal": reply(n,equal(file(a,0),file(a,1)),null);break;
@@ -86,9 +89,9 @@ public final class Main extends Activity {
     }
     private File file(JSONArray args,int index)throws Exception {return OperationService.files.get(args.getInt(index)).path;}
     private boolean allowed(){return OperationService.allowed(this);}
-    private void requestScan(int n){
+    private void requestScan(int n,String kind){
         if(pending!=-1){reply(n,null,"Skan już trwa.");return;}
-        pending=n;
+        pending=n;pendingKind=kind;
         if(allowed()){startScan();return;}
         try {
             if(Build.VERSION.SDK_INT>=30){
@@ -104,7 +107,7 @@ public final class Main extends Activity {
         if(allowed())startScan();else{int n=pending;pending=-1;reply(n,null,"Pełny skan wymaga dostępu do plików w pamięci urządzenia.");}
     }
     private void startScan(){
-        int n=pending;pending=-1;startOperation(n,"scan",new JSONArray());
+        int n=pending;pending=-1;startOperation(n,pendingKind,new JSONArray());
     }
     private void startOperation(int n,String kind,JSONArray args){
         try{reply(n,OperationService.start(this,kind,args),null);}

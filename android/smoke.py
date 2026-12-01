@@ -260,7 +260,7 @@ except subprocess.CalledProcessError:
 else:
     raise AssertionError("Version was not moved")
 find("Gotowe",tap=True,exact=True)
-find("Odzyskiwanie plików",tap=True)
+find("Sprzątanie",tap=True)
 find("Kwarantanna Mylean",tap=True)
 find("qa-story-v1.txt",scroll=True)
 find("Przywróć",tap=True,exact=True,scroll=True)
@@ -292,8 +292,6 @@ with tempfile.TemporaryDirectory() as folder:
     seed(duplicate,"Documents","combined-A.bin")
     seed(duplicate,"Download","combined-B.bin")
 find("Wróć",tap=True,exact=True)
-find("Wróć",tap=True,exact=True)
-find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie",tap=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
@@ -325,3 +323,22 @@ find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True)
 find("Rozpocznij skanowanie")
 print("Default cleanup deleted old version and trash, retained latest and reset results.")
+
+# Recovery is independent of cleanup and preserves sources.
+with tempfile.TemporaryDirectory() as folder:
+    fixture=Path(folder)/"recovery-proof.txt"
+    fixture.write_text("Recovery source fixture",encoding="utf8")
+    seed(fixture,"Android/.Trash","recovery-proof.txt")
+find("Wróć",tap=True,exact=True)
+find("Odzyskiwanie plików",tap=True)
+find("Skanuj w poszukiwaniu danych",tap=True)
+find("recovery-proof.txt",scroll=True)
+find("Wybierz recovery-proof.txt",tap=True,scroll=True)
+find("Odzyskaj wybrane (1)",tap=True,scroll=True)
+find("Zapisz kopie",tap=True,scroll=True)
+find("Odzyskiwanie zakończone",scroll=True)
+assert adb("shell","cat","/data/media/0/Android/.Trash/QA/recovery-proof.txt").strip()=="Recovery source fixture"
+recovered=adb("shell","sh","-c","'find /data/media/0/Download/Mylean-Recovered-* -type f -name \"*recovery-proof.txt\"'").strip().splitlines()
+assert len(recovered)==1,recovered
+assert adb("shell","sha256sum",recovered[0]).split()[0]==hashlib.sha256(b"Recovery source fixture").hexdigest()
+print("Recovery copied surviving trash data without modifying the source.")

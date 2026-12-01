@@ -184,7 +184,7 @@ final class VersionVault {
             throw new IOException(stage+": "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage()),ex);
         }
     }
-    private static StructStat copyExclusive(File source,File target)throws Exception{
+    static StructStat copyExclusive(File source,File target)throws Exception{
         FileDescriptor fd;
         try{
             fd=Os.open(target.getPath(),OsConstants.O_RDWR|OsConstants.O_CREAT|OsConstants.O_EXCL|OsConstants.O_NOFOLLOW,0660);

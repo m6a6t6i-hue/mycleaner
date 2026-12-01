@@ -559,7 +559,7 @@ function updateAndroidPlanSummary(estimate=cleanupEstimates(families,duplicates,
  const footer=document.querySelector('body>.sticky-actions');if(footer){footer.querySelector('span').textContent='Do usunięcia: '+fmt(bytes);const b=footer.querySelector('button');b.disabled=trashRows===null||!(copies.length+versions.length+trash.length);b.onclick=async()=>{if(!locked)confirmAndroidCleanup(copies,versions,trash)}}
 }
 function cleanupOverview(){
- const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');return}
+ const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');if(android)button(p,'Kwarantanna Mylean',()=>jump('Kwarantanna Android'));return}
  const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
  const estimate=cleanupEstimates(families,duplicates,trashRows),versions=android?validVersionQueue(estimate):[],actual=android?androidCopyPlan(estimate,versions):[],trash=android?androidTrashPlan(trashRows):[];const actualIds=new Set(actual.map(p=>p.f.id));
@@ -639,11 +639,11 @@ async function runAndroidCleanup(plan,versions=[],trash=[]){
 }
 async function androidOperation(kind,start,existing=null){
  if(locked)return;locked=true;document.querySelectorAll('body>.sticky-actions').forEach(e=>e.remove());document.body.classList.remove('has-cleanup-footer');
- tab=kind==='wipe'?'Czyszczenie dysku':kind==='scan'&&tab==='Stan dysku'?'Stan dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
+ tab=kind.startsWith('recovery')?'Odzyskiwanie plików':kind==='wipe'?'Czyszczenie dysku':kind==='scan'&&tab==='Stan dysku'?'Stan dysku':'Sprzątanie';nav();by('title').hidden=false;by('title').textContent=tab;by('status').textContent='';by('msg').textContent='';
  const host=by('body');host.replaceChildren();
  let progress,status,stop,id;
  if(kind==='scan'){progressPanel();stop=el('button','Zatrzymaj',host,'danger')}
- else{const p=card();el('h2',kind==='wipe'?'Nadpisywanie w toku':'Sprzątanie',p);progress=el('progress',null,p,'operation-progress');status=el('p','Przygotowanie…',p);stop=el('button','Zatrzymaj',p,'danger')}
+ else{const p=card();el('h2',kind==='recoveryScan'?'Wyszukiwanie danych':kind==='recoveryCopy'?'Odzyskiwanie plików':kind==='wipe'?'Nadpisywanie w toku':'Sprzątanie',p);progress=el('progress',null,p,'operation-progress');status=el('p','Przygotowanie…',p);stop=el('button','Zatrzymaj',p,'danger')}
  stop.onclick=()=>{stop.disabled=true;rpc('operationCancel').catch(e=>{by('msg').textContent=e.message;stop.disabled=false})};
  try{
   id=existing?.id||await start();if(!id)throw Error('Nie uruchomiono operacji.');
@@ -651,7 +651,7 @@ async function androidOperation(kind,start,existing=null){
   while(true){
    if(!snapshot)snapshot=await rpc('operationSnapshot');
    if(snapshot?.id!==id)throw Error('Nie można odczytać stanu operacji.');
-   const p=snapshot.progress;if(p){if(kind==='scan')window.scanProgress(p);else{const total=p.total||0;if(total>0){progress.max=total;progress.value=p.done??p.written??0}else progress.removeAttribute('value');status.textContent=p.phase||'Przetwarzanie…'}}
+   const p=snapshot.progress;if(p){if(kind==='scan')window.scanProgress(p);else{const total=p.total||0;if(total>0){progress.max=total;progress.value=p.done??p.written??0}else progress.removeAttribute('value');status.textContent=(p.phase||'Przetwarzanie…')+(p.found!==undefined?' · '+p.found+' plików':'')}}
    if(snapshot.done)break;if(snapshot.cancelled)stop.disabled=true;snapshot=null;await new Promise(r=>setTimeout(r,450));
   }
   if(snapshot.error)throw Error(snapshot.cancelled?'Operacja zatrzymana.':snapshot.error);
@@ -659,32 +659,35 @@ async function androidOperation(kind,start,existing=null){
   if(kind==='scan'){
    resetCleanupScan();const copies=await loadPhoneScan(r);state=r;duplicates=duplicateGroups(copies);families=versionFamilies(r.files,duplicates);locked=false;render();return;
   }
+  if(kind==='recoveryScan'){host.replaceChildren();showAndroidRecovery(host,r,id);return}
   if(kind==='cleanup')resetCleanupScan();
   host.replaceChildren();const out=card();
   if(kind==='cleanup'){
    el('h2',r.cancelled?'Sprzątanie zatrzymane':r.partial?'Sprzątanie częściowe':'Sprzątanie zakończone',out);
    el('p',fmt(r.bytes)+' usuniętych danych',out,'op-result');el('p','Zmiana wolnego miejsca: '+(r.freeAfter<r.freeBefore?'−':'+')+fmt(Math.abs(r.freeAfter-r.freeBefore))+' (pomiar systemowy)',out);
    el('p','Usunięte pliki: '+r.copies+' / '+r.copyTotal,out);if(r.versionTotal)el('p','Usunięte wersje: '+r.versions+' / '+r.versionTotal,out);if(r.moveTotal)el('p','W kwarantannie: '+r.moved+' / '+r.moveTotal+' wersji · 0 B zwolnione przez przeniesienie',out);if(r.trashTotal)el('p','Usunięte z kosza: '+r.trash+' / '+r.trashTotal,out);el('p','Pominięte lub nieprzetworzone: '+r.skipped,out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
+  }else if(kind==='recoveryCopy'){
+   el('h2',r.cancelled?'Odzyskiwanie zatrzymane':r.partial?'Odzyskiwanie częściowe':'Odzyskiwanie zakończone',out);el('p',r.complete+' / '+r.total+' plików · '+fmt(r.bytes),out,'op-result');el('p',r.folder,out);el('p','Skopiowano zachowane dane. Źródła pozostały na miejscu. Miniatury nie są pełnymi oryginałami.',out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
   }else{
    el('h2',r.error||!r.cleaned?'Nadpisywanie nieukończone':r.cancelled?'Nadpisywanie zatrzymane':'Nadpisywanie zakończone',out);if(r.error)el('p',r.error,out,'warn');el('p','Zapisano '+fmt(r.written),out,'op-result');el('p','Ukończone przebiegi: '+r.completed+' / '+r.passes,out);el('p',r.cleaned?'Plik roboczy usunięty.':'Nie udało się usunąć pliku roboczego.',out);el('p','Weryfikacja: '+(r.verify?r.verified+' przebiegów':'wyłączona'),out);
   }
   button(out,'Gotowe',async()=>{await rpc('operationAck',id);jump('Przegląd')},'primary');
- }catch(e){if(kind!=='wipe')resetCleanupScan();host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć do menu',async()=>{if(id)await rpc('operationAck',id);jump('Przegląd')},'primary')}
+ }catch(e){if(kind==='cleanup'||kind==='scan')resetCleanupScan();host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć do menu',async()=>{if(id)await rpc('operationAck',id);jump('Przegląd')},'primary')}
  finally{clearInterval(scanTimer);locked=false}
 }
 async function attachAndroidOperation(){
- try{const j=await rpc('operationSnapshot');if(j?.id&&['scan','cleanup','wipe'].includes(j.kind)&&!locked)await androidOperation(j.kind,null,j)}catch(e){by('msg').textContent=e.message}
+ try{const j=await rpc('operationSnapshot');if(j?.id&&['scan','cleanup','wipe','recoveryScan','recoveryCopy'].includes(j.kind)&&!locked)await androidOperation(j.kind,null,j)}catch(e){by('msg').textContent=e.message}
 }
 function resetCleanupScan(){state=null;duplicates=[];families=[];chosen.clear();decisions.clear();copyKeepers.clear();excludedCopies.clear();excludedTrash.clear();versionQueue.clear();expandedSections.clear();trashRows=null;trashScope='';phoneGroup=null;copyGroup=null;reviewSteps.clear();copyChecked.clear();viewed.clear();by('status').textContent=''}
 function categoryOf(f){const ext=base(f.path).split('.').pop().toLowerCase();for(const [n,es] of [['Zdjęcia','jpg jpeg png gif webp heic nef dng raw bmp tiff'],['Filmy','mp4 mkv mov avi webm m4v'],['Muzyka','mp3 flac wav ogg m4a aac'],['Dokumenty','pdf doc docx txt md xls xlsx ppt pptx odt csv'],['Instalatory','apk aab exe msi'],['Archiwa','zip rar 7z tar gz']])if(es.split(' ').includes(ext))return n;return 'Inne'}
 
-async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
+async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash','recovery'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
 async function recordHistory(kind,bytes,count,status='ok'){try{const history=await readHistory();await rpc('historySet',JSON.stringify([{kind,at:Date.now(),bytes:Math.max(0,Number(bytes)||0),count:Math.max(0,Number(count)||0),status},...history].slice(0,50)))}catch(e){by('msg').textContent='Nie zapisano historii: '+e.message}}
 
 async function renderHistory(parent){
  const p=card(parent);el('h2','Historia operacji',p);let entries;try{entries=await readHistory()}catch(e){el('p','Historia niedostępna: '+e.message,p,'warn');return}if(!p.isConnected)return;
  if(!entries.length){el('p','Brak zapisanych operacji.',p);return}
- const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
+ const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza',recovery:'Odzyskiwanie plików'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
  for(const e of entries){const row=el('div',null,p,'disk-history-row'),left=el('div',null,row);el('b',names[e.kind],left);el('div',new Date(e.at).toLocaleString('pl-PL')+' · '+states[e.status],left);el('b',fmt(e.bytes)+' · '+e.count+(e.kind==='wipe'?' przebiegów':' plików'),row)}
  el('p','Historia lokalna · ostatnie 50 operacji. Rozmiary oznaczają zeskanowane, usunięte lub zapisane dane, nie przyrost wolnego miejsca.',p);
  button(p,'Wyczyść historię',()=>{const d=modal('Wyczyścić historię operacji?');el('p','Nie usuwa żadnych plików.',d);button(by('actions'),'Wyczyść',async()=>{await rpc('historySet','[]');by('dialog').close();render()},'danger')})
@@ -727,7 +730,7 @@ async function diskOverview(){
  const health=card();el('h2','Parametry fizyczne',health);el('p','SMART, temperatura i zużycie: brak potwierdzonych danych z nośnika.',health);renderHistory(host)
 }
 async function recoveryOverview(){
- const host=by('body');if(android){const p=card();el('h2','Odzyskiwanie usuniętych plików',p);el('p','Pamięć wewnętrzna Androida nie udostępnia surowych bloków aplikacjom bez roota. Wyszukiwanie pozostałości usuniętych plików jest kolejnym etapem.',p);button(p,'Kwarantanna Mylean',()=>jump('Kwarantanna Android'));return}
+ const host=by('body');if(android){const p=card();el('h2','Odzyskiwanie usuniętych plików',p);el('p','Przeszukaj dostępny kosz, zachowane kopie zapasowe i miniatury. Trwale usuniętych bloków pamięci wewnętrznej bez roota nie można odczytać.',p,'warn');button(p,'Skanuj w poszukiwaniu danych',()=>androidOperation('recoveryScan',()=>rpc('recoveryScan')),'primary');return}
  const p=card();el('h2','Szybkie odzyskiwanie',p);el('p','Skan metadanych usuniętych plików. Źródło tylko do odczytu. Nie zapisuj nowych danych na tym dysku.',p,'warn');
  const info=await rpc('recoveryInfo');if(!p.isConnected)return;
  drawDeepRecovery(host,info);
@@ -735,6 +738,16 @@ async function recoveryOverview(){
  const sel=el('select',null,p);sel.setAttribute('aria-label','Źródło odzyskiwania');for(const d of info.drives){const o=el('option',d.label+' · '+fmt(d.total),sel);o.value=d.id}const image=el('option','Obraz partycji RAW (.img / .dd)',sel);image.value='image';const offset=el('input',null,p);offset.type='number';offset.min='0';offset.value='0';offset.hidden=true;offset.setAttribute('aria-label','Offset partycji w sektorach');sel.onchange=()=>offset.hidden=sel.value!=='image';
  button(p,'Skanuj usunięte pliki',async()=>{locked=true;const panel=card(host);el('h2','Skanowanie metadanych…',panel);el('progress',null,panel);const stop=el('button','Zatrzymaj',panel);stop.onclick=()=>rpc('recoveryCancel');try{const r=await rpc('recoveryScan',sel.value,offset.value);panel.remove();if(!r)return;showRecoveryResults(host,r)}catch(e){panel.remove();el('p',e.message,p,'warn')}finally{locked=false}},'primary');
  button(p,'Kwarantanna Mylean',()=>quarantineOverview());
+}
+function showAndroidRecovery(host,r,jobId){
+ const p=card(host);el('h2',(r.cancelled?'Skan zatrzymany · ':'')+'Znaleziono: '+r.rows.length,p);if(r.limited)el('p','Osiągnięto limit skanu.',p,'warn');if(r.skipped)el('p','Część lokalizacji była niedostępna.',p);
+ const kinds={trash:'Plik w koszu',backup:'Zachowana kopia zapasowa',thumbnail:'Miniatura – niższa jakość'};
+ el('p','To dostępne pozostałości, nie odzyskane bloki pamięci. Istnienie kopii lub miniatury nie dowodzi usunięcia oryginału.',p);
+ const selected=new Set(),filter=el('select',null,p),search=el('input',null,p,'query');filter.setAttribute('aria-label','Rodzaj danych');search.type='search';search.placeholder='Szukaj pliku';
+ for(const [id,n] of [['all','Wszystkie'],['trash','Kosz'],['backup','Kopie zapasowe'],['thumbnail','Miniatury']]){const o=el('option',n+' · '+r.rows.filter(f=>id==='all'||f.kind===id).length,filter);o.value=id}
+ const list=el('div',null,p),go=button(p,'Odzyskaj wybrane (0)',()=>{const d=modal('Zapisz odzyskane pliki');el('p','Pliki zostaną skopiowane do nowego katalogu Mylean-Recovered w Pobranych. Oryginały nie zostaną zmienione. Zapis na pamięci telefonu może utrudnić późniejsze głębokie odzyskiwanie.',d,'warn');button(by('actions'),'Zapisz kopie',async()=>{by('dialog').close();await androidOperation('recoveryCopy',()=>rpc('recoveryCopy',[...selected]))},'primary')},'primary');go.disabled=true;
+ let limit=100;function draw(){list.replaceChildren();const rows=r.rows.filter(f=>(filter.value==='all'||f.kind===filter.value)&&(f.name+' '+f.path).toLowerCase().includes(search.value.toLowerCase()));for(const f of rows.slice(0,limit)){const row=el('div',null,list,'row'),c=el('input',null,row);c.type='checkbox';c.checked=selected.has(f.id);c.setAttribute('aria-label','Wybierz '+f.name);c.onchange=()=>{if(c.checked)selected.add(f.id);else selected.delete(f.id);go.disabled=!selected.size;go.textContent='Odzyskaj wybrane ('+selected.size+')'};const label=el('div',null,row,'file-label');el('b',f.name,label);el('small',f.path,label);el('small',fmt(f.size)+' · '+kinds[f.kind],label);button(row,'Podgląd',()=>rpc('recoveryPreview',f.id))}if(rows.length>limit)button(list,'Pokaż więcej',()=>{limit+=100;draw()});if(!rows.length)el('p','Brak dostępnych danych w tej kategorii.',list)}
+ filter.onchange=search.oninput=()=>{limit=100;draw()};draw();button(p,'Gotowe',async()=>{await rpc('operationAck',jobId);jump('Przegląd')});
 }
 let deepRecoveryListener=null;
 window.deepRecoveryProgress=e=>{if(deepRecoveryListener)deepRecoveryListener(e)};
@@ -797,7 +810,7 @@ async function render(){
  if(tab==='Zajętość'){button(by('body'),'Znajdź plik do podglądu',()=>phonePicker(null,f=>rpc('view',f.id,'scan')));const list=[...state.files].sort((a,b)=>b.size-a.size);const p=card();el('b','Największe pliki',p);for(const f of list.slice(0,100)){const r=el('div',null,p,'row');fileLabel(r,f);el('small',fmt(f.size),r);viewer(r,f);const bar=el('div',null,p,'bar');bar.style.width=(100*f.size/Math.max(1,list[0].size))+'%'}}
  if(tab==='Kwarantanna'){const p=card();try{const rows=await rpc('vault');if(!rows.length)el('p','Kwarantanna tego folderu jest pusta.',p);for(const f of rows){const r=el('div',null,p,'row');el('span',f.path,r);viewer(r,f,true);button(r,'Przywróć',async()=>{await rpc('restore',f.id);await render()});if(f.canPurge)button(r,'Usuń trwale…',()=>{const d=modal('Trwale usunąć plik z kwarantanny?');el('p',f.path,d);el('p','Przed usunięciem Myleaner ponownie porówna zachowaną kopię.',d);viewer(d,f,true,()=>confirm.disabled=false);const confirm=button(by('actions'),'Usuń ten plik trwale',async()=>{by('dialog').close();await rpc('purge',f.id);await render()});confirm.disabled=true})}}catch(e){el('p',e.message,p)}}
 }
-window.goBack=function(){if(by('dialog').open){by('dialog').close();return true}if(locked)return true;if(tab==='Kopie'||tab==='Wersje'){jump('Sprzątanie');return true}if(tab==='Kwarantanna'||tab==='Kwarantanna Android'){jump('Odzyskiwanie plików');return true}if(tab!=='Przegląd'){jump('Przegląd');return true}return false};
+window.goBack=function(){if(by('dialog').open){by('dialog').close();return true}if(locked)return true;if(tab==='Kopie'||tab==='Wersje'){jump('Sprzątanie');return true}if(tab==='Kwarantanna Android'){jump('Sprzątanie');return true}if(tab==='Kwarantanna'){jump('Odzyskiwanie plików');return true}if(tab!=='Przegląd'){jump('Przegląd');return true}return false};
 if(by('themePicker')){initTheme();if(android)attachAndroidOperation()}
 render();
 </script></body></html>
