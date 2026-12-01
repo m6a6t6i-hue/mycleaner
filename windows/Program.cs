@@ -264,6 +264,9 @@ class Window:Form
                 else if(op=="languageSet"){LocaleText.Set(args[0]);result=true;}
                 else if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
+                else if(op=="systemMetrics")result=await Task.Run(()=>SystemMetrics.Read());
+                else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
+                else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}
                 else if(op=="historySet"){if(args[0].Length>32768)throw new IOException("Historia jest zbyt duża.");using var json=JsonDocument.Parse(args[0]);if(json.RootElement.ValueKind!=JsonValueKind.Array||json.RootElement.GetArrayLength()>50)throw new IOException("Nieprawidłowa historia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("OperationHistory",args[0]);result=true;}
                 else if(op=="recoveryInfo")result=new{configured=recovery.Configured,deepConfigured=recovery.DeepConfigured,drives=recovery.Drives()};

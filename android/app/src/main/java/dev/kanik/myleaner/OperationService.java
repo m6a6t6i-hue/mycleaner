@@ -67,7 +67,9 @@ public final class OperationService extends Service {
         JSONObject p=j.progress;
         if(finished){boolean partial=j.result!=null&&j.result.optBoolean("partial");String line=j.stop.get()?"Zatrzymano":j.error!=null?"Operacja nieukończona":partial?"Zakończono częściowo":"Zakończono";line=LocaleText.t(this,line);if(j.result!=null&&j.kind.equals("cleanup"))line+=" · "+android.text.format.Formatter.formatFileSize(this,j.result.optLong("bytes"))+LocaleText.t(this," usunięto");b.setContentText(line+LocaleText.t(this," · Dotknij, aby zobaczyć wynik"));}
         else {String phase=p==null?"Przygotowanie…":p.optString("phase","Przetwarzanie…");long total=p==null?0:p.optLong("total",p.optLong("budget",0)),done=p==null?0:p.optLong("done",p.optLong("written",0));
-            b.setContentText(LocaleText.t(this,j.stop.get()?"Zatrzymywanie…":phase)).setProgress(100,total>0?(int)Math.min(100,Math.max(0,100.0*done/total)):0,total<=0);
+            int percent=total>0?(int)Math.min(100,Math.max(0,100.0*done/total)):0;
+            if(j.kind.equals("wipe")&&percent==100&&p.optInt("completed")<p.optInt("passes"))percent=99;
+            b.setContentText(LocaleText.t(this,j.stop.get()?"Zatrzymywanie…":phase)+(total>0?" · "+percent+"%":"")).setProgress(100,percent,total<=0);
             b.addAction(new Notification.Action.Builder(null,LocaleText.t(this,"Zatrzymaj"),stop).build());}
         return b.build();
     }

@@ -28,6 +28,8 @@ public final class Main extends Activity {
     private int pending=-1, viewing=-1;
     private String pendingKind="scan";
     private int imageRequest=-1;
+    private int screenshotRequest=-1;
+    private final Screenshots screenshots=new Screenshots(this);
     private JSONArray imageSelection;
     public void onCreate(Bundle state){
         super.onCreate(state); OperationService.initialize(this);wipe=OperationService.wipe;web=new WebView(this);setContentView(web);
@@ -55,6 +57,8 @@ public final class Main extends Activity {
                 if("operationSnapshot".equals(op)){reply(n,OperationService.snapshot(),null);return;}
                 if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
+                if("screenshotsTrash".equals(op)){runOnUiThread(()->trashScreenshots(n,a));return;}
+                if("openDownloadPage".equals(op)){runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://myappz.kanik.dev/myleaner/")));reply(n,true,null);}catch(Exception ex){reply(n,null,ex.getMessage());}});return;}
                 if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op));return;}
                 if("recoveryImageScan".equals(op)||"recoveryImageCopy".equals(op)){runOnUiThread(()->pickImage(n,op,a));return;}
                 if("benchmarkStart".equals(op)){runOnUiThread(()->startOperation(n,"benchmark",a));return;}
@@ -86,6 +90,9 @@ public final class Main extends Activity {
                             for(int i=from;i<OperationService.files.size()&&i<from+256;i++)page.put(OperationService.files.get(i).json(i));
                             reply(n,page,null);break;
                         }
+                        case "systemMetrics":reply(n,SystemMetrics.read(Main.this),null);break;
+                        case "checkUpdate":reply(n,SystemMetrics.checkUpdate(),null);break;
+                        case "screenshotsList":if(!allowed())throw new IOException("Brak dostępu.");reply(n,screenshots.list(Long.parseLong(a.getString(0))),null);break;
                         case "capacity":{File disk=Environment.getExternalStorageDirectory();
                             reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
 
@@ -105,7 +112,7 @@ public final class Main extends Activity {
     private File file(JSONArray args,int index)throws Exception {return OperationService.files.get(args.getInt(index)).path;}
     private boolean allowed(){return OperationService.allowed(this);}
     private void requestScan(int n,String kind){
-        if(pending!=-1){reply(n,null,"Skan już trwa.");return;}
+        if(pending!=-1||screenshotRequest!=-1){reply(n,null,"Skan już trwa.");return;}
         pending=n;pendingKind=kind;
         if(allowed()){startScan();return;}
         try {
@@ -115,7 +122,7 @@ public final class Main extends Activity {
             }else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},91);
         }catch(Exception ex){pending=-1;reply(n,null,"Nie można otworzyć ustawień dostępu do pamięci.");}
     }
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==94||req==95){finishImagePick(req,result,data);return;}if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==96){int n=screenshotRequest;screenshotRequest=-1;if(n!=-1){worker.execute(()->{try{reply(n,screenshots.finish(result==RESULT_OK),null);}catch(Exception ex){reply(n,null,ex.getMessage());}});}return;}if(req==94||req==95){finishImagePick(req,result,data);return;}if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==91)afterPermission();}
     private void afterPermission(){
         if(pending==-1)return;
@@ -142,7 +149,12 @@ public final class Main extends Activity {
     private void startScan(){
         int n=pending;pending=-1;startOperation(n,pendingKind,new JSONArray());
     }
+    private void trashScreenshots(int n,JSONArray args){
+        if(screenshotRequest!=-1||OperationService.busy()||!allowed()){reply(n,null,"Inna operacja już trwa.");return;}
+        screenshotRequest=n;worker.execute(()->{try{PendingIntent request=screenshots.prepare(Long.parseLong(args.getString(0)),new JSONArray(args.getString(1)));runOnUiThread(()->{try{startIntentSenderForResult(request.getIntentSender(),96,null,0,0,0);}catch(Exception ex){screenshotRequest=-1;reply(n,null,ex.getMessage());}});}catch(Exception ex){runOnUiThread(()->screenshotRequest=-1);reply(n,null,ex.getMessage());}});
+    }
     private void startOperation(int n,String kind,JSONArray args){
+        if(screenshotRequest!=-1){reply(n,null,"Inna operacja już trwa.");return;}
         try{reply(n,OperationService.start(this,kind,args),null);}
         catch(Exception ex){reply(n,null,ex.getMessage()==null?"Nie można rozpocząć operacji.":ex.getMessage());}
     }
