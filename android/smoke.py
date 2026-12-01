@@ -219,6 +219,12 @@ find("Gotowe",tap=True,exact=True)
 find("Odzyskiwanie plików",tap=True)
 find("qa-story-v1.txt",scroll=True)
 find("Przywróć",tap=True,exact=True,scroll=True)
+# A new file at the original path must never be overwritten.
+adb("shell","sh","-c","'echo conflict > "+oldpath+"'")
+find("Potwierdź przywrócenie",tap=True,scroll=True)
+find("Ścieżka docelowa zajęta",scroll=True)
+assert adb("shell","cat",oldpath).strip()=="conflict"
+adb("shell","rm",oldpath)
 find("Potwierdź przywrócenie",tap=True,scroll=True)
 find("Kwarantanna jest pusta.")
 assert adb("shell","cat",oldpath).strip()=="Old version unique text"

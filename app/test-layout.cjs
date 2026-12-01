@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000}],scope:'Kosz testowy'}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
+    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000}],scope:'Kosz testowy'}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -99,6 +99,24 @@ const {chromium}=require('playwright-core');
   await page.locator('summary').filter({hasText:'Identyczne kopie'}).click();
   await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).nth(1).waitFor();
   assert.equal(await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).count(),2);
+  if(mobile){
+    await page.evaluate(()=>{
+      const old={id:'old',path:'/storage/emulated/0/Documents/Story-v1.txt',size:10,time:1};
+      const newer={id:'new',path:'/storage/emulated/0/Documents/Story-v2.txt',size:20,time:2};
+      const copy={id:'copy',path:'/storage/emulated/0/Documents/Story-v1 (1).txt',size:10,time:3};
+      state={root:'Pamięć urządzenia',files:[old,newer,copy],skipped:0};duplicates=[[old,copy]];families=[[old,newer]];decisions.clear();versionQueue.clear();excludedCopies.clear();copyKeepers.clear();
+      openGroup(families[0],'Wersje');
+    });
+    await page.getByRole('button',{name:'Do kwarantanny',exact:true}).click();
+    await page.getByRole('button',{name:'Dodaj do planu',exact:true}).click();
+    await page.getByText('W planie kwarantanny',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>validVersionQueue().map(p=>p.f.id)),['old']);
+    assert.ok(await page.evaluate(()=>androidCopyPlan(cleanupEstimates(families,duplicates,[])).every(p=>![p.f.id,p.k.id].includes('old'))));
+    await page.getByRole('button',{name:'Wróć do sprzątania'}).click();
+    await page.getByRole('button',{name:'Wykonaj sprzątanie'}).click();
+    await page.getByRole('dialog').getByText('Przenieś 1 wersji do kwarantanny',{exact:true}).waitFor();
+    await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
+  }
   assert.deepEqual(errors,[]);
   await page.close();
  }
