@@ -217,7 +217,7 @@ for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrol
     find("Znajdź plik do podglądu",tap=True,scroll=True)
     # The search field receives focus as soon as the picker opens.
     adb("shell","input","text",filename)
-    find("/Documents/QA/"+filename,tap=True)
+    find("Wybierz plik: "+filename,tap=True,exact=True)
     find(expected)
     if filename.endswith(".pdf"):
         find("›",tap=True)

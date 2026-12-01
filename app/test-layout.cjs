@@ -202,6 +202,22 @@ const {chromium}=require('playwright-core');
   await page.getByRole('button',{name:'Odzyskaj wybrane (2)',exact:true}).waitFor();
   await page.getByRole('button',{name:'Odznacz wszystkie',exact:true}).click();
   assert.ok(await page.getByRole('button',{name:'Odzyskaj wybrane (0)',exact:true}).isDisabled());
+  // Exercise actual progress visual DOM at Android and Windows sizes.
+  await page.evaluate(()=>{const h=by('body');h.replaceChildren();const p=card(h);operationVisual(p,'wipe');const progress=el('progress',null,p);window.qaWipeProgress=progress;updateOperationVisual(progress,.3,{requestedBytes:1000,passes:2,verify:true,pass:1,written:1000,read:200,completed:0,verified:0,phase:'Weryfikacja'})});
+  assert.equal(await page.locator('.wipe-tile-grid .wipe-tile').count(),mobile?288:576);
+  assert.equal(await page.locator('.wipe-tile-grid .verified').count(),0);
+  assert.ok(await page.locator('.wipe-tile-grid .read').count()>0);
+  await page.screenshot({path:'screens/'+name+'-wipe-progress.png'});
+  await page.evaluate(()=>updateOperationVisual(window.qaWipeProgress,.5,{requestedBytes:1000,passes:2,verify:true,pass:1,written:1000,read:1000,completed:1,verified:1,phase:'Przebieg zakończony'}));
+  assert.equal(await page.locator('.wipe-tile-grid .verified').count(),mobile?288:576);
+  await page.evaluate(()=>updateOperationVisual(window.qaWipeProgress,.55,{requestedBytes:1000,passes:2,verify:true,pass:2,written:1200,read:1000,completed:1,verified:1,phase:'Zapis'}));
+  assert.equal(await page.locator('.wipe-tile-grid .verified').count(),0);
+  for(const kind of ['scan','cleanup','recoveryCopy','benchmark']){
+   await page.evaluate(kind=>{const h=by('body');h.replaceChildren();operationVisual(card(h),kind)},kind);
+   assert.equal(await page.locator('.activity-'+kind+' .activity-art').count(),1);
+   assert.equal(await page.locator('.gear').count(),0);
+   await page.screenshot({path:'screens/'+name+'-'+kind+'-activity.png'});
+  }
   assert.deepEqual(errors,[]);
   await page.close();
  }

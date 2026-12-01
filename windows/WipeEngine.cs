@@ -18,6 +18,7 @@ sealed class WipeEngine
         for(DirectoryInfo? d=new(folder);d!=null;d=d.Parent)if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new IOException("Nieprawidłowa lokalizacja robocza.");
         string work=Path.Combine(folder,"wipe-"+Guid.NewGuid().ToString("N")+".tmp");
         long written=0,read=0,last=0;long total=checked(bytes*patterns.Length*(verify?2L:1L));int completed=0,verified=0;string? error=null;bool cleaned=false;
+        void Report(int pass,string phase)=>progress(new{pass,written,read,done=written+read,total,phase,requestedBytes=bytes,passes=patterns.Length,verify,completed,verified});
         try {
             using var stream=new FileStream(work,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,Block,FileOptions.DeleteOnClose);
             var buffer=new byte[Block];using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -29,15 +30,16 @@ sealed class WipeEngine
                     if(Drive.AvailableFreeSpace<Reserve+(p==0?count:0))throw new IOException("Osiągnięto rezerwę wolnego miejsca.");
                     if(pattern=="random")RandomNumberGenerator.Fill(buffer);
                     stream.Write(buffer,0,count);if(verify)hash.AppendData(buffer,0,count);offset+=count;written+=count;
-                    long now=Environment.TickCount64;if(now-last>=250||offset==bytes){last=now;progress(new{pass=p+1,written,read,done=written+read,total,phase="Zapis"});}
+                    long now=Environment.TickCount64;if(now-last>=250||offset==bytes){last=now;Report(p+1,"Zapis");}
                 }
-                progress(new{pass=p+1,written,read,done=written+read,total,phase="Synchronizacja"});stream.Flush(true);if(cancel.IsCancellationRequested)break;
+                Report(p+1,"Synchronizacja");stream.Flush(true);if(cancel.IsCancellationRequested)break;
                 if(verify){
-                    byte[] expected=hash.GetHashAndReset();stream.Position=0;long left=bytes;progress(new{pass=p+1,written,read,done=written+read,total,phase="Weryfikacja"});
-                    while(left>0&&!cancel.IsCancellationRequested){int n=stream.Read(buffer,0,(int)Math.Min(buffer.Length,left));if(n==0)throw new EndOfStreamException();hash.AppendData(buffer,0,n);left-=n;read+=n;long now=Environment.TickCount64;if(now-last>=250||left==0){last=now;progress(new{pass=p+1,written,read,done=written+read,total,phase="Weryfikacja"});}}
+                    byte[] expected=hash.GetHashAndReset();stream.Position=0;long left=bytes;Report(p+1,"Weryfikacja");
+                    while(left>0&&!cancel.IsCancellationRequested){int n=stream.Read(buffer,0,(int)Math.Min(buffer.Length,left));if(n==0)throw new EndOfStreamException();hash.AppendData(buffer,0,n);left-=n;read+=n;long now=Environment.TickCount64;if(now-last>=250||left==0){last=now;Report(p+1,"Weryfikacja");}}
                     if(cancel.IsCancellationRequested)break;if(!CryptographicOperations.FixedTimeEquals(expected,hash.GetHashAndReset()))throw new IOException("Weryfikacja zapisu nieudana.");verified++;
                 }
                 completed++;
+                Report(p+1,"Przebieg zakończony");
             }
         }catch(Exception ex){error=ex.Message;}
         finally{cleaned=!File.Exists(work);}

@@ -122,3 +122,13 @@ vm.runInContext("disabledCleanupCategories.add('trash')",context);
 assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,0);
 vm.runInContext("disabledCleanupCategories.clear()",context);
 assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,1);
+
+// Tile states describe the current logical pass; no green until the full hash matches.
+const tiles={requestedBytes:1000,passes:2,verify:true,pass:1,written:600,read:0,completed:0,verified:0};
+assert.equal(context.wipeTileState(tiles,100).written,60);
+assert.equal(context.wipeTileState({...tiles,written:1000,read:1000},100).verified,0);
+assert.equal(context.wipeTileState({...tiles,written:1000,read:1000,completed:1,verified:1},100).verified,100);
+assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,completed:1,verified:1},100).written,25);
+assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,completed:1,verified:1},100).read,0);
+assert.equal(context.wipeTileState({...tiles,verify:false,written:1000,completed:1},100).verified,0);
+assert.equal(context.wipeTileState({},100).written,0);

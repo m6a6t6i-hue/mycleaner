@@ -34,20 +34,21 @@ final class WipeEngine {
                     if(directory.getUsableSpace()<reserve()+(p==0?count:0))throw new IOException("Osiągnięto rezerwę wolnego miejsca.");
                     if(pattern.equals("random"))rng.nextBytes(buffer);
                     out.write(buffer,0,count);if(verify)hash.update(buffer,0,count);offset+=count;written+=count;
-                    long now=android.os.SystemClock.elapsedRealtime();if(now-last>=250||offset==bytes){last=now;listener.report(event(p+1,written,read,total,"Zapis"));}
+                    long now=android.os.SystemClock.elapsedRealtime();if(now-last>=250||offset==bytes){last=now;listener.report(event(p+1,written,read,total,"Zapis",bytes,patterns.length,verify,completed,verified));}
                 }
-                listener.report(event(p+1,written,read,total,"Synchronizacja"));out.getFD().sync();if(stopped())break;
+                listener.report(event(p+1,written,read,total,"Synchronizacja",bytes,patterns.length,verify,completed,verified));out.getFD().sync();if(stopped())break;
                 if(verify){
-                    byte[] expected=hash.digest();hash.reset();out.seek(0);long left=bytes;listener.report(event(p+1,written,read,total,"Weryfikacja"));
-                    while(left>0&&!stopped()){int n=out.read(buffer,0,(int)Math.min(buffer.length,left));if(n<0)throw new EOFException();hash.update(buffer,0,n);left-=n;read+=n;long now=android.os.SystemClock.elapsedRealtime();if(now-last>=250||left==0){last=now;listener.report(event(p+1,written,read,total,"Weryfikacja"));}}
+                    byte[] expected=hash.digest();hash.reset();out.seek(0);long left=bytes;listener.report(event(p+1,written,read,total,"Weryfikacja",bytes,patterns.length,verify,completed,verified));
+                    while(left>0&&!stopped()){int n=out.read(buffer,0,(int)Math.min(buffer.length,left));if(n<0)throw new EOFException();hash.update(buffer,0,n);left-=n;read+=n;long now=android.os.SystemClock.elapsedRealtime();if(now-last>=250||left==0){last=now;listener.report(event(p+1,written,read,total,"Weryfikacja",bytes,patterns.length,verify,completed,verified));}}
                     if(stopped())break;if(!MessageDigest.isEqual(expected,hash.digest()))throw new IOException("Weryfikacja zapisu nieudana.");verified++;
                 }
                 completed++;
+                listener.report(event(p+1,written,read,total,"Przebieg zakończony",bytes,patterns.length,verify,completed,verified));
             }
         }catch(Exception e){error=e.getMessage()==null?"Błąd zapisu":e.getMessage();}
         finally{cleaned=work.delete()||!work.exists();}
         return new JSONObject().put("written",written).put("read",read).put("requestedBytes",bytes).put("completed",completed).put("verified",verified).put("cancelled",stopped()).put("cleaned",cleaned).put("error",error==null?JSONObject.NULL:error);
     }
-    static JSONObject event(int pass,long written,long read,long total,String phase)throws JSONException{return new JSONObject().put("pass",pass).put("written",written).put("read",read).put("done",written+read).put("total",total).put("phase",phase);}
+    static JSONObject event(int pass,long written,long read,long total,String phase,long requestedBytes,int passes,boolean verify,int completed,int verified)throws JSONException{return new JSONObject().put("pass",pass).put("written",written).put("read",read).put("done",written+read).put("total",total).put("phase",phase).put("requestedBytes",requestedBytes).put("passes",passes).put("verify",verify).put("completed",completed).put("verified",verified);}
     void cleanStale(){File[] files=directory.listFiles();if(files!=null)for(File f:files)if(f.isFile()&&f.getName().matches("wipe-[0-9]+\\.tmp"))f.delete();}
 }
