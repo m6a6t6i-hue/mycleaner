@@ -27,8 +27,10 @@ final class RecoveryEngine {
     private boolean safe(File f)throws IOException{
         File root=root();String path=f.getAbsolutePath();
         if(!path.startsWith(root.getPath()+File.separator)||!path.equals(f.getCanonicalPath()))return false;
+        String relative=path.substring(root.getPath().length()+1);
+        if(relative.startsWith("Android/data/")||relative.startsWith("Android/obb/")||relative.startsWith(".myleaner-quarantine/"))return false;
         File at=root;
-        for(String part:path.substring(root.getPath().length()+1).split("/")){
+        for(String part:relative.split("/")){
             at=new File(at,part);if(Files.isSymbolicLink(at.toPath()))return false;
         }
         return true;

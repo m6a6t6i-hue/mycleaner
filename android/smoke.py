@@ -73,7 +73,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
                 continue
             if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
-            if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") != "android.widget.Button"):
+            if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") not in ("android.widget.Button","android.widget.CheckBox")):
                 # Ignore accessibility containers with all descendant text.
                 continue
             bounds = re.findall(r"\d+",node.get("bounds",""))
@@ -98,7 +98,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
             scroll_results(direction,upper,lower)
         time.sleep(.3)
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
-    print(adb("logcat","-d","-s","MyleanVault:*","AndroidRuntime:E")[-24000:])
+    print(adb("logcat","-d","-s","MyleanVault:*","MyleanOperations:*","AndroidRuntime:E")[-24000:])
     print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + label)
 
@@ -329,10 +329,14 @@ with tempfile.TemporaryDirectory() as folder:
     fixture=Path(folder)/"recovery-proof.txt"
     fixture.write_text("Recovery source fixture",encoding="utf8")
     seed(fixture,"Android/.Trash","recovery-proof.txt")
+    backup=Path(folder)/"recovery-backup.bak"
+    backup.write_text("Backup fixture",encoding="utf8")
+    seed(backup,"Documents/Backups","recovery-backup.bak")
 find("Wróć",tap=True,exact=True)
 find("Odzyskiwanie plików",tap=True)
 find("Skanuj w poszukiwaniu danych",tap=True)
 find("recovery-proof.txt",scroll=True)
+find("recovery-backup.bak",scroll=True)
 find("Wybierz recovery-proof.txt",tap=True,scroll=True)
 find("Odzyskaj wybrane (1)",tap=True,scroll=True)
 find("Zapisz kopie",tap=True,scroll=True)

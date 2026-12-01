@@ -560,7 +560,7 @@ function updateAndroidPlanSummary(estimate=cleanupEstimates(families,duplicates,
 }
 function cleanupOverview(){
  const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');if(android)button(p,'Kwarantanna Mylean',()=>jump('Kwarantanna Android'));return}
- const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
+ const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);if(android)button(top,'Kwarantanna',()=>jump('Kwarantanna Android'));
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
  const estimate=cleanupEstimates(families,duplicates,trashRows),versions=android?validVersionQueue(estimate):[],actual=android?androidCopyPlan(estimate,versions):[],trash=android?androidTrashPlan(trashRows):[];const actualIds=new Set(actual.map(p=>p.f.id));
  const versionDeletes=versions.filter(v=>v.mode==='delete'),versionMoves=versions.filter(v=>v.mode!=='delete'),deleteBytes=android?plannedDeleteBytes(actual,versions,trash):0;
