@@ -272,3 +272,28 @@ except RuntimeError:
 assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version unique text").hexdigest()
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 print("Version quarantine and restore preserve both unique contents.")
+
+# Now explicitly delete the restored old revision; the new revision must survive.
+find("Wróć",tap=True,exact=True)
+find("Sprzątanie",tap=True)
+find("Rozpocznij skanowanie",tap=True)
+find("Wersje",tap=True,exact=True,scroll=True)
+find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
+find("Usuń trwale…",tap=True,exact=True,scroll=True)
+find("Dodaj do planu",tap=True,scroll=True)
+find("Wróć do sprzątania",tap=True,scroll=True)
+find("Wykonaj sprzątanie",tap=True,scroll=True)
+find("Potwierdzam sprzątanie",tap=True,scroll=True)
+find("Usunięte wersje: 1 / 1",scroll=True)
+try:
+    adb("shell","ls",oldpath)
+except subprocess.CalledProcessError:
+    pass
+else:
+    raise AssertionError("Explicitly selected old version still exists")
+assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
+find("Wróć do wyników",tap=True,scroll=True)
+find("Do zwolnienia po wykonaniu planu")
+find("Wersje",tap=True,exact=True,scroll=True)
+find("Brak grup wersji.",scroll=True)
+print("Explicit deletion removed only the reviewed old version and refreshed the results.")
