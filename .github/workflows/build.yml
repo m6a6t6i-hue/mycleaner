@@ -38,6 +38,8 @@ jobs:
           path: out/Myleaner.exe
   android:
     runs-on: ubuntu-latest
+    outputs:
+      stable_signing: ${{ steps.signing.outputs.stable }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -52,7 +54,32 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/carver" android/app/src/main/java/dev/kanik/myleaner/RawCarver.java android/RawCarverTest.java
           java -cp "$RUNNER_TEMP/carver" dev.kanik.myleaner.RawCarverTest
-      - run: gradle -p android assembleDebug
+      - name: Build APK with persistent signature when configured
+        id: signing
+        env:
+          STORE_B64: ${{ secrets.MYLEAN_SIGNING_STORE_B64 }}
+          MYLEAN_SIGNING_PASSWORD: ${{ secrets.MYLEAN_SIGNING_PASSWORD }}
+          MYLEAN_SIGNING_ALIAS: ${{ secrets.MYLEAN_SIGNING_ALIAS }}
+          MYLEAN_SIGNING_KEY_PASSWORD: ${{ secrets.MYLEAN_SIGNING_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.MYLEAN_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$STORE_B64$MYLEAN_SIGNING_PASSWORD$MYLEAN_SIGNING_ALIAS$MYLEAN_SIGNING_KEY_PASSWORD$CERT_SHA256" ]]; then
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Temporary debug signature. This APK is not guaranteed to update existing installations."
+          else
+            for value in "$STORE_B64" "$MYLEAN_SIGNING_PASSWORD" "$MYLEAN_SIGNING_ALIAS" "$MYLEAN_SIGNING_KEY_PASSWORD" "$CERT_SHA256"; do
+              [[ -n "$value" ]] || { echo "::error::Incomplete persistent signing configuration"; exit 1; }
+            done
+            [[ "$CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]] || { echo "::error::Invalid expected signing certificate fingerprint"; exit 1; }
+            umask 077
+            export MYLEAN_SIGNING_STORE="$RUNNER_TEMP/mylean-signing.p12"
+            trap 'rm -f "$MYLEAN_SIGNING_STORE"' EXIT
+            printf '%s' "$STORE_B64" | base64 --decode > "$MYLEAN_SIGNING_STORE"
+            unset STORE_B64
+            echo "stable=true" >> "$GITHUB_OUTPUT"
+          fi
+          gradle --no-daemon -p android assembleDebug
       - name: Prepare video fixture encoder
         run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
       - name: Enable emulator acceleration
@@ -68,13 +95,23 @@ jobs:
           profile: pixel_2
           script: python3 android/smoke.py
       - name: Verify Android package signature
-        run: "$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose android/app/build/outputs/apk/debug/app-debug.apk"
+        env:
+          STABLE_SIGNING: ${{ steps.signing.outputs.stable }}
+          CERT_SHA256: ${{ vars.MYLEAN_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          report=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs android/app/build/outputs/apk/debug/app-debug.apk)
+          printf '%s\n' "$report"
+          if [[ "$STABLE_SIGNING" == "true" ]]; then
+            actual=$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ "${actual,,}" == "${CERT_SHA256,,}" ]] || { echo "::error::APK signing certificate mismatch"; exit 1; }
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: Myleaner-Android
           path: android/app/build/outputs/apk/debug/*.apk
   release:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && needs.android.outputs.stable_signing == 'true'
     needs: [windows, android, layout]
     runs-on: ubuntu-latest
     permissions:
@@ -90,4 +127,4 @@ jobs:
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
           mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
           sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe > SHA256SUMS.txt
-          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses a debug signature. Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (debuggable test APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt

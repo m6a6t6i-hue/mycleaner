@@ -96,3 +96,5 @@ Poprawka testu natywnego WebView2: sprawdza widoczne ostrzeżenie, zablokowany p
 
 ## 0.2.44 – historia i ustawienia
 Dedykowany ekran historii z ustawień, filtry rodzaju i statusu, ikony wyników i podsumowanie ostatnich operacji, skrót z analizy pamięci, data ostatniego skanu na pulpicie. Ostrzeżenie dostępne ponownie w ustawieniach bez zmiany zapisanej zgody. Animowane liczniki wyników operacji, respektujące ograniczenie ruchu. Podpis APK wymaga osobnej konfiguracji.
+
+Podpis APK: konfiguracja Gradle/CI dla stałego magazynu PKCS12 w GitHub Secrets, kontrola odcisku certyfikatu, bez zapisywania kluczy w repozytorium. Dopóki właściciel nie skonfiguruje sekretów, APK testowe używają klucza debug i nie gwarantują aktualizacji; publikacja main jest wstrzymana bez stałego klucza. Szczegóły w docs/ANDROID_SIGNING.md.
