@@ -13,7 +13,14 @@ PKG = "dev.kanik.myleaner"
 def adb(*args):
     return subprocess.check_output(["adb", *args], text=True, timeout=90)
 
-def find(label, tap=False, seconds=90, exact=False):
+def scroll_results(down=True):
+    # Derive swipe coordinates from the emulator's actual display size.
+    w, h = map(int, re.findall(r"(\d+)x(\d+)", adb("shell","wm","size"))[-1])
+    top, bottom = int(h * .32), int(h * .80)
+    start, end = (bottom, top) if down else (top, bottom)
+    adb("shell","input","swipe",str(w//2),str(start),str(w//2),str(end),"350")
+
+def find(label, tap=False, seconds=90, exact=False, scroll=False):
     stop = time.monotonic() + seconds
     while time.monotonic() < stop:
         try:
@@ -32,20 +39,27 @@ def find(label, tap=False, seconds=90, exact=False):
                 time.sleep(2)
                 adb("shell","am","start","-W","-n",PKG+"/.Main")
                 continue
+        clipped = False
         for node in nodes:
             if exact and label.casefold() not in [node.get("text","").casefold(),node.get("content-desc","").casefold()]:
                 continue
             if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
                 continue
+            if tap and (node.get("clickable") != "true" or node.get("class") != "android.widget.Button"):
+                # Ignore accessibility containers with all descendant text.
+                continue
+            bounds = re.findall(r"\d+",node.get("bounds",""))
+            if len(bounds) != 4:
+                continue
+            a,b,c,d = map(int,bounds)
+            if c <= a or d <= b:
+                clipped = True
+                continue
             if tap:
-                # WebView also exposes container nodes with the text of every descendant.
-                if node.get("clickable") != "true" or node.get("class") != "android.widget.Button":
-                    continue
-                a,b,c,d = map(int,re.findall(r"\d+",node.get("bounds","")))
-                if c <= a or d <= b:
-                    continue
                 adb("shell","input","tap",str((a+c)//2),str((b+d)//2))
             return
+        if scroll and clipped:
+            scroll_results()
         time.sleep(.3)
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
     print(adb("logcat","-d","-t","600")[-12000:])
@@ -131,18 +145,18 @@ else:
     raise RuntimeError("Missing system permission screen")
 adb("shell","appops","set","--uid",PKG,"MANAGE_EXTERNAL_STORAGE","allow")
 adb("shell","input","keyevent","4")
-find("Kopie",tap=True,exact=True)
-find("Zobacz wszystkie kopie: scan-proof",tap=True)
+find("Kopie",tap=True,exact=True,scroll=True)
+find("Zobacz wszystkie kopie: scan-proof",tap=True,scroll=True)
 find("scan-proof-A.bin")
-find("scan-proof-B.bin")
+find("scan-proof-B.bin",scroll=True)
 print("One scan found byte-identical files in Documents and Download.")
 
-find("Wróć do sprzątania",tap=True)
+find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wróć",tap=True,exact=True)
 # Use the new main-menu tile directly instead of swiping to a legacy result tile.
 find("Stan dysku",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
-    find("Znajdź plik do podglądu",tap=True)
+    find("Znajdź plik do podglądu",tap=True,scroll=True)
     # The search field receives focus as soon as the picker opens.
     adb("shell","input","text",filename)
     find("/Documents/QA/"+filename,tap=True)
