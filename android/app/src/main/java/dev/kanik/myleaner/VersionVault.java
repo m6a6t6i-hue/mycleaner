@@ -23,9 +23,42 @@ final class VersionVault {
         return dir;
     }
     static String ext(File f){String n=f.getName();int i=n.lastIndexOf('.');return i<0?"":n.substring(i+1).toLowerCase(Locale.ROOT);}
+    interface Chunk {void accept(byte[] bytes,int n)throws Exception;}
+    // FUSE can report an EIO on release of a read-only descriptor after all
+    // data was delivered. Never accept a short read, read error or changed file.
+    // The returned data is subsequently checked against the recorded SHA-256.
+    private static void readStable(File f,Chunk consumer)throws Exception{
+        FileDescriptor fd=Os.open(f.getPath(),OsConstants.O_RDONLY|OsConstants.O_NOFOLLOW,0);
+        boolean complete=false;StructStat before;
+        try{
+            before=Os.fstat(fd);
+            if(!OsConstants.S_ISREG(before.st_mode))throw new IOException("Nie jest zwykłym plikiem.");
+            byte[] buffer=new byte[131072];long total=0;
+            while(true){
+                if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                int n=Os.read(fd,buffer,0,buffer.length);
+                if(n==0)break;
+                total+=n;if(total>before.st_size)throw new IOException("Plik zmienił rozmiar.");
+                consumer.accept(buffer,n);
+            }
+            StructStat after=Os.fstat(fd);
+            if(total!=before.st_size||before.st_size!=after.st_size||before.st_mtime!=after.st_mtime||
+               before.st_ino!=after.st_ino||before.st_dev!=after.st_dev)
+                throw new IOException("Plik zmienił się podczas odczytu.");
+            complete=true;
+        }finally{
+            try{Os.close(fd);}catch(ErrnoException ex){
+                if(complete&&ex.errno!=OsConstants.EIO)throw ex;
+                android.util.Log.w("MyleanVault","Read-only descriptor close, complete="+complete,ex);
+            }
+        }
+        StructStat current=Os.stat(f.getPath());
+        if(current.st_dev!=before.st_dev||current.st_ino!=before.st_ino||current.st_size!=before.st_size||
+           current.st_mtime!=before.st_mtime)throw new IOException("Plik zmienił się po odczycie.");
+    }
     static String digest(File f)throws Exception{
-        MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] b=new byte[131072];
-        try(InputStream in=new FileInputStream(f)){int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();md.update(b,0,n);}}
+        MessageDigest md=MessageDigest.getInstance("SHA-256");
+        readStable(f,(bytes,n)->md.update(bytes,0,n));
         return Base64.encodeToString(md.digest(),Base64.NO_WRAP);
     }
     static void validatePair(DeviceScan.Item target,DeviceScan.Item keep)throws Exception{
@@ -55,7 +88,9 @@ final class VersionVault {
     }
     static JSONObject read(File f)throws Exception{
         if(f.length()>65536)throw new IOException("Nieprawidłowy zapis kwarantanny.");
-        return new JSONObject(new String(Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+        ByteArrayOutputStream data=new ByteArrayOutputStream();
+        readStable(f,(bytes,n)->{if(data.size()+n>65536)throw new IOException("Zbyt duży zapis kwarantanny.");data.write(bytes,0,n);});
+        return new JSONObject(new String(data.toByteArray(),java.nio.charset.StandardCharsets.UTF_8));
     }
     JSONObject move(List<DeviceScan.Item> files,int a,int b,String token)throws Exception{
         String value=reviewed.remove(token);if(value==null)throw new IOException("Najpierw potwierdź wybraną wersję.");
@@ -68,11 +103,20 @@ final class VersionVault {
         if(!dir.mkdir())throw new IOException("Nie można przygotować kwarantanny.");
         File manifest=new File(dir,"entry.json"),payload=new File(dir,"payload");
         JSONObject data=new JSONObject().put("id",id).put("path",target.path.getAbsolutePath()).put("name",target.path.getName()).put("size",target.size).put("time",target.time).put("digest",parts[2]);
-        // Original path and hash are persisted before moving data. Fail closed if atomic rename is unavailable.
+        // Copy and verify before removal instead of renaming into a hidden folder.
+        // On shared Android storage a rename can leave stale MediaProvider/FUSE state.
+        // The manifest is written first so a verified payload is recoverable after a crash.
         write(manifest,data);
         validatePair(target,keep);
         if(payload.exists())throw new IOException("Konflikt pliku kwarantanny.");
-        Files.move(target.path.toPath(),payload.toPath(),StandardCopyOption.ATOMIC_MOVE);
+        copyExclusive(target.path,payload);
+        if(payload.length()!=target.size||!digest(payload).equals(parts[2]))
+            throw new IOException("Kopia kwarantanny niezgodna. Oryginał zachowany.");
+        validatePair(target,keep);
+        if(!parts[2].equals(digest(target.path))||!parts[3].equals(digest(keep.path)))
+            throw new IOException("Pliki zmieniły się podczas przenoszenia. Oryginał zachowany.");
+        validatePair(target,keep);
+        Files.delete(target.path.toPath());
         return data;
     }
     JSONArray list()throws Exception{
@@ -82,22 +126,27 @@ final class VersionVault {
                 if(!d.isDirectory()||Files.isSymbolicLink(d.toPath())||!d.getName().matches("[0-9a-f-]{36}"))continue;
                 File p=new File(d,"payload"),m=new File(d,"entry.json");
                 if(!p.isFile()||!m.isFile()||Files.isSymbolicLink(p.toPath())||Files.isSymbolicLink(m.toPath()))continue;
-                JSONObject entry=read(m);if(!d.getName().equals(entry.getString("id")))continue;
+                JSONObject entry=read(m);if(!d.getName().equals(entry.getString("id"))||p.length()!=entry.getLong("size"))continue;
                 result.put(entry);
             }catch(Exception ignored){}
         }return result;
     }
     boolean restore(String id)throws Exception{
+        String stage="Odczyt metadanych";
+        try{
         if(!id.matches("[0-9a-f-]{36}"))throw new IOException("Nieprawidłowy identyfikator.");
         File dir=new File(root(),id),payload=new File(dir,"payload"),manifest=new File(dir,"entry.json");
         if(!dir.getCanonicalFile().equals(dir)||Files.isSymbolicLink(payload.toPath())||Files.isSymbolicLink(manifest.toPath()))throw new IOException("Nieprawidłowy wpis.");
         JSONObject entry=read(manifest);if(!id.equals(entry.getString("id")))throw new IOException("Nieprawidłowy wpis.");
         File target=new File(entry.getString("path"));CleanupEngine.validatePath(target);
         if(target.exists()||!target.getParentFile().isDirectory())throw new IOException("Ścieżka docelowa zajęta albo katalog nie istnieje. Nie nadpisano plików.");
+        stage="Odczyt danych z kwarantanny";
         if(!payload.isFile()||payload.length()!=entry.getLong("size")||!digest(payload).equals(entry.getString("digest")))throw new IOException("Zawartość kwarantanny jest niezgodna.");
         // Use the Android POSIX API directly: the FileChannel close path can report EIO
         // on emulated shared storage. O_EXCL guarantees an existing destination is untouched.
+        stage="Zapis pliku docelowego";
         StructStat created=copyExclusive(payload,target);
+        stage="Weryfikacja pliku docelowego";
         CleanupEngine.validatePath(target);
         StructStat actual=Os.stat(target.getPath());
         if(created.st_dev!=actual.st_dev||created.st_ino!=actual.st_ino||
@@ -110,7 +159,12 @@ final class VersionVault {
         StructStat last=Os.stat(target.getPath());
         if(last.st_dev!=created.st_dev||last.st_ino!=created.st_ino||last.st_size!=entry.getLong("size")||
            !digest(target).equals(entry.getString("digest")))throw new IOException("Plik docelowy zmienił się. Oryginał pozostaje w kwarantannie.");
+        stage="Usuwanie zweryfikowanej kopii kwarantanny";
         Files.delete(payload.toPath());manifest.delete();dir.delete();return true;
+        }catch(Exception ex){
+            android.util.Log.e("MyleanVault","Restore failed at "+stage,ex);
+            throw new IOException(stage+": "+(ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage()),ex);
+        }
     }
     private static StructStat copyExclusive(File source,File target)throws Exception{
         FileDescriptor fd;
@@ -123,12 +177,9 @@ final class VersionVault {
         boolean synced=false;StructStat identity;
         try{
             identity=Os.fstat(fd);
-            try(InputStream in=new BufferedInputStream(new FileInputStream(source))){
-                byte[] buffer=new byte[131072];int n;
-                while((n=in.read(buffer))!=-1){
-                    int at=0;while(at<n){int written=Os.write(fd,buffer,at,n-at);if(written<=0)throw new IOException("Niepełny zapis.");at+=written;}
-                }
-            }
+            readStable(source,(buffer,n)->{
+                int at=0;while(at<n){int written=Os.write(fd,buffer,at,n-at);if(written<=0)throw new IOException("Niepełny zapis.");at+=written;}
+            });
             Os.fsync(fd);synced=true;
         }catch(Exception ex){
             throw new IOException("Zapis lub synchronizacja nieudana. Oryginał pozostaje w kwarantannie: "+ex.getMessage(),ex);

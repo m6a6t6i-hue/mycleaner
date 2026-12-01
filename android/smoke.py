@@ -98,6 +98,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
             scroll_results(direction,upper,lower)
         time.sleep(.3)
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
+    print(adb("logcat","-d","-s","MyleanVault:*","AndroidRuntime:E")[-24000:])
     print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + label)
 
@@ -262,7 +263,12 @@ find("Ścieżka docelowa zajęta",scroll=True)
 assert adb("shell","cat",oldpath).strip()=="conflict"
 adb("shell","rm",oldpath)
 find("Potwierdź przywrócenie",tap=True,scroll=True)
-find("Kwarantanna jest pusta.")
+try:
+    find("Kwarantanna jest pusta.")
+except RuntimeError:
+    print("Vault files:",adb("shell","ls","-laR","/data/media/0/.myleaner-quarantine"))
+    print("Destination:",adb("shell","ls","-la","/data/media/0/Documents/QA"))
+    raise
 assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version unique text").hexdigest()
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 print("Version quarantine and restore preserve both unique contents.")

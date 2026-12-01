@@ -79,7 +79,7 @@ public final class Main extends Activity {
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
-                }catch(Exception ex){reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}});
+                }catch(Exception ex){if(op.startsWith("version"))android.util.Log.e("MyleanVault",op,ex);reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}});
             }catch(JSONException ignored){}
         }
     }
