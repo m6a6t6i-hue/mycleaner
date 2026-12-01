@@ -75,6 +75,21 @@ const {chromium}=require('playwright-core');
   await page.locator('#homeBack').click();
   await page.getByText('91 GB',{exact:true}).waitFor();
   assert.equal(await page.locator('.tool-tile').count(),4);
+  await page.evaluate(()=>{
+    const files=['0.9.9','0.9.42'].flatMap((release,i)=>['',' (1)'].map((suffix,j)=>({
+      id:i+'-'+j,path:'/storage/emulated/0/Download/Myhrome-'+release+'-arm64'+suffix+'.apk',size:100+i,time:50-i
+    })));
+    state={root:'Download',files,skipped:0};duplicates=[files.slice(0,2),files.slice(2)];
+    families=versionFamilies(files,duplicates);decisions.clear();chosen.clear();expandedSections.clear();jump('Sprzątanie');
+  });
+  await page.getByRole('button',{name:'Kopie',exact:true}).click();
+  await page.getByText('Kopie wydań znajdziesz w sekcji Wersje.').waitFor();
+  await page.getByRole('button',{name:'Wersje',exact:true}).click();
+  await page.getByRole('heading',{name:'Myhrome',exact:true}).waitFor();
+  await page.locator('.keepbox').getByText('Myhrome-0.9.42-arm64.apk',{exact:true}).waitFor();
+  await page.locator('summary').filter({hasText:'Identyczne kopie'}).click();
+  await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).nth(1).waitFor();
+  assert.equal(await page.getByRole('button',{name:/Zobacz wszystkie kopie/}).count(),2);
   assert.deepEqual(errors,[]);
   await page.close();
  }

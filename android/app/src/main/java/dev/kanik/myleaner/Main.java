@@ -143,7 +143,7 @@ public final class Main extends Activity {
                     }
                 }
                 if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
-                DeviceScan scan=new DeviceScan((event)->runOnUiThread(()->{
+                DeviceScan scan=new DeviceScan(getPackageManager(),(event)->runOnUiThread(()->{
                     if(!isDestroyed())web.evaluateJavascript("window.scanProgress("+event.toString()+")",null);
                 }));
                 JSONObject result=scan.run(roots);files=scan.items;reply(n,result,null);

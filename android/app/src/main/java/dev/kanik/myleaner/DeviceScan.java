@@ -1,5 +1,8 @@
 package dev.kanik.myleaner;
 
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.SystemClock;
 import android.util.Base64;
 import java.io.*;
@@ -15,11 +18,12 @@ final class DeviceScan {
         final long size,time;
         int group=-1;
         String digest;
+        JSONObject apk;
         Item(File file){path=file;size=file.length();time=file.lastModified();}
         boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
         JSONObject json(int i)throws JSONException{
             return new JSONObject().put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
-                .put("size",size).put("time",time).put("group",group);
+                .put("apk",apk).put("hash",digest).put("size",size).put("time",time).put("group",group);
         }
     }
     final List<Item> items=new ArrayList<>();
@@ -28,7 +32,28 @@ final class DeviceScan {
     long last=-1000,start,done,budget,consumed;
     int folders,skipped,checked,count;
     String phase="Wyszukiwanie plików";
-    DeviceScan(Listener listener){this.listener=listener;}
+    private final PackageManager packages;
+    DeviceScan(PackageManager packages,Listener listener){this.packages=packages;this.listener=listener;}
+    private JSONObject apkInfo(File file) throws JSONException {
+        try {
+            PackageInfo info=packages.getPackageArchiveInfo(file.getPath(),0);
+            if(info==null||info.packageName==null)return null;
+            long code=Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
+            Set<String> abis=new TreeSet<>();
+            try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(file)){
+                Enumeration<? extends java.util.zip.ZipEntry> entries=zip.entries();
+                while(entries.hasMoreElements()){
+                    String name=entries.nextElement().getName();
+                    if(name.startsWith("lib/")&&name.endsWith(".so")){
+                        int end=name.indexOf('/',4);
+                        if(end>4)abis.add(name.substring(4,end));
+                    }
+                }
+            }
+            return new JSONObject().put("id",info.packageName).put("code",Long.toString(code))
+                .put("name",info.versionName).put("abis",String.join("+",abis));
+        } catch(IOException|RuntimeException ignored){return null;}
+    }
     void progress(File f,boolean force)throws IOException,JSONException {
         if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
         long now=SystemClock.elapsedRealtime();
@@ -56,7 +81,9 @@ final class DeviceScan {
                     if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){skipped++;continue;}
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(f.isFile()&&f.canRead()){
-                    Item i=new Item(f);items.add(i);if(i.size>0&&!f.getName().startsWith("."))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
+                    Item i=new Item(f);
+                    if(f.getName().toLowerCase(Locale.ROOT).endsWith(".apk"))i.apk=apkInfo(f);
+                    items.add(i);if(i.size>0&&!f.getName().startsWith("."))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
                 }else skipped++;
             }
         }

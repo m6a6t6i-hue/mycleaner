@@ -70,19 +70,44 @@ function namedFile(path){
  if(!stem)stem=m[1];
  return {stem,ext,key:(stem+'.'+ext).toLowerCase(),copy:stem!==m[1]};
 }
-function version(path){
- const f=namedFile(path);if(!versionFormats.has(f.ext)&&!f.ext.startsWith('tar.'))return null;
- let stem=fold(f.stem),num='',stage='',index='',tail='';
- const packaging=packages.has(f.ext)||f.ext.startsWith('tar.');
- if(packaging){const flavor=stem.match(/[ _.-]+(source|sources|src|zrodla|zrodła)$/);if(flavor){tail=' '+flavor[1];stem=stem.slice(0,flavor.index)}}
- for(const [kind,re] of stages){const match=stem.match(re);if(match){stage=kind;index=match[1]||'';stem=stem.slice(0,match.index);break}}
- const numbered=stem.match(marker)||((stage||packaging)&&stem.match(/[ _.-]+(\d{1,2}(?:\.\d{1,3}){1,3})$/));
- if(numbered){num=numbered[1];stem=stem.slice(0,numbered.index);
- if(!stage){for(const [kind,re] of stages){const m=stem.match(re);if(m){stage=kind;index=m[1]||'';stem=stem.slice(0,m.index);break}}}}
- if((!stage&&!num)||!stem.trim())return null;
- // Preserve the original title, including accents. Folding is only for matching markers.
- let title='';for(const c of f.stem){if(fold(title).length>=stem.length)break;title+=c}title=title.normalize('NFC').toLowerCase();
- return {key:title+tail+'.'+f.ext,num:stage?'':num,mark:[num,stage,index].join('/'),label:[num,stage+(index?' '+index:'')].filter(Boolean).join(' · ')};
+const packageSuffix=/[ _.-]+(arm64-v8a|armeabi-v7a|arm64|aarch64|armv7|x86[_-]64|amd64|x64|x86|win32|win64|windows|linux|macos|android|universal|portable|setup|installer|debug|release|source|sources|src|zrodla|zrodła)$/u;
+const canonicalSuffix={'arm64-v8a':'arm64',aarch64:'arm64','armeabi-v7a':'armv7','x86_64':'x64','x86-64':'x64',amd64:'x64',sources:'source',src:'source',zrodla:'source','zrodła':'source'};
+const stageOrder={draft:0,alpha:1,beta:2,rc:3,final:4,'':4};
+function fileIdentity(path){
+ const f=namedFile(path),pack=packages.has(f.ext)||f.ext.startsWith('tar.');
+ if(!pack&&!versionFormats.has(f.ext))return null;
+ let stem=fold(f.stem),num='',stage='',index='';
+ const tags=new Set();
+ // Peel recognized suffixes in either order (for example app-arm64-v2 or app-v2-arm64).
+ while(stem){
+  const suffix=pack&&stem.match(packageSuffix);
+  if(suffix){tags.add(canonicalSuffix[suffix[1]]||suffix[1]);stem=stem.slice(0,suffix.index);continue}
+  const dated=/(?:^|[ _.-])(?:\d{4}[-_.]\d{1,2}[-_.]\d{1,2}|\d{1,2}[-_.]\d{1,2}[-_.]\d{4})$/.test(stem);
+  const number=!num&&(stem.match(marker)||(!dated&&stem.match(/[ _.-]+(\d{1,2}(?:\.\d{1,3}){1,3})$/)));
+  if(number){num=number[1];stem=stem.slice(0,number.index);continue}
+  let matched=false;
+  if(!stage)for(const [kind,re] of stages){const m=stem.match(re);if(m){stage=kind;index=m[1]||'';stem=stem.slice(0,m.index);matched=true;break}}
+  if(!matched)break;
+ }
+ if(!stem.trim())return null;
+ let title=f.stem;
+ if(stem!==fold(f.stem)){title='';let length=0;for(const c of f.stem){if(length>=stem.length)break;title+=c;length+=fold(c).length}}
+ const product=title.normalize('NFC').toLowerCase().replace(/[ _-]+/g,' ').trim();
+ const flavor=[...tags].sort().join(' '),key=[product,flavor].filter(Boolean).join(' ')+'.'+f.ext;
+ return {product,title,ext:f.ext,pack,flavor,key,num,stage,index,marked:!!(num||stage),mark:[num,stage,index].join('/'),label:[num,stage+(index?' '+index:'')].filter(Boolean).join(' · ')};
+}
+function version(path){const v=fileIdentity(path);return v?.marked?v:null}
+const identities=new WeakMap();
+function identity(f){
+ if(identities.has(f))return identities.get(f);
+ let v=fileIdentity(f.path);
+ if(v&&v.ext==='apk'&&f.apk?.id&&/^\d+$/.test(f.apk.code)){
+  const flavor=v.flavor.split(' ').filter(x=>x&&!/^(arm64|armv7|x64|x86|universal)$/.test(x));
+  if(f.apk.abis)flavor.push(f.apk.abis);
+  const variant=flavor.sort().join(' ');
+  v={...v,flavor:variant,key:JSON.stringify([f.apk.id,variant]),marked:true,mark:f.apk.code+'/'+(f.apk.name||''),label:f.apk.name||f.apk.code};
+ }
+ identities.set(f,v);return v;
 }
 function protectedFile(f){return f.path.replace(/\\/g,'/').split('/').some(s=>s.startsWith('.')||/^(Android|WhatsApp|Windows|Program Files(?: \(x86\))?|ProgramData|AppData|backup|backups|node_modules)$/i.test(s))}
 function duplicateGroups(groups){return groups.map(g=>g.filter(f=>f.size>0&&!base(f.path).startsWith('.')&&!trashPath(f))).filter(g=>g.length>1&&g.some(f=>!protectedFile(f)))}
@@ -93,12 +118,42 @@ function duplicateChoice(g,selected=null){
  const keeper=g.find(f=>f.id===selected)||ordered[0];
  return {keeper,candidates:g.filter(f=>f!==keeper),protected:g.filter(f=>f!==keeper&&protectedFile(f))};
 }
-function versionFamilies(files){
- const records=files.filter(f=>f.size!==0&&!protectedFile(f)).map(f=>({f,parsed:version(f.path)}));
- const keys=new Set(records.filter(r=>r.parsed).map(r=>r.parsed.key));
- return group(records,r=>{const k=r.parsed?.key||namedFile(r.f.path).key;return keys.has(k)?k:null})
-  .filter(rows=>new Set(rows.map(r=>r.parsed?.mark||'original')).size>1)
-  .map(rows=>rows.map(r=>r.f));
+function versionFamilies(files,exact=[]){
+ const records=files.filter(f=>f.size!==0&&!protectedFile(f)&&identity(f));
+ const candidates=new Map(), buckets=new Map(), exactGroups=new Map();
+ for(const g of exact)for(const f of g)exactGroups.set(f,g);
+ for(const f of records){
+  const v=identity(f);
+  if(v.marked&&!f.apk){const k=v.product+'.'+v.ext;if(!candidates.has(k))candidates.set(k,new Set());candidates.get(k).add(v.key)}
+ }
+ for(const f of records){
+  const v=identity(f),choices=candidates.get(v.product+'.'+v.ext);
+  let key=v.key;
+  if(v.pack&&!v.marked&&!v.flavor&&choices?.size===1)key=choices.values().next().value;
+  if(!buckets.has(key))buckets.set(key,[]);
+  buckets.get(key).push(f);
+ }
+ const out=[];
+ const folder=f=>f.path.replace(/[^\\/]+$/,'').replace(/\\/g,'/');
+ const scopes=[];
+ for(const bucket of buckets.values()){
+  if(bucket.length<2)continue;
+  const folders=new Set(bucket.map(folder).filter(dir=>!/(?:^|\/)(?:downloads?|pobrane)\/$/i.test(dir)));
+  if(!identity(bucket[0]).pack&&folders.size>1)scopes.push(...group(bucket,folder));
+  else scopes.push(bucket);
+ }
+ for(const files of scopes){
+  if(files.length<2)continue;
+  const content=exactGroups.get(files[0]);
+  if(content&&files.every(f=>exactGroups.get(f)===content))continue;
+  if(files.some(f=>identity(f).marked)&&new Set(files.map(f=>identity(f).mark)).size>1){out.push(files);continue}
+  // A download counter alone is ambiguous. Require different observed contents in the same folder.
+  for(const near of group(files,f=>f.path.replace(/[^\\/]+$/,''))){
+   if(near.length>1&&near.some(f=>namedFile(f.path).copy)&&
+      (new Set(near.map(f=>f.size)).size>1||new Set(near.map(f=>f.hash).filter(Boolean)).size>1))out.push(near);
+  }
+ }
+ return out;
 }
 function numbered(f,k){return f.eligible&&f.path.replace(/(?: *\([1-9][0-9]{0,2}\))+(\.[^.]+)$/,'$1').toLowerCase()===k.path.toLowerCase()&&f.id!==k.id}
 function nameMatches(files,exact){
@@ -139,7 +194,7 @@ async function scan(){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
- duplicates=duplicateGroups(duplicates);copyKeepers.clear();excludedCopies.clear();expandedSections.clear();trashRows=null;trashScope='';families=versionFamilies(s.files);
+ duplicates=duplicateGroups(duplicates);copyKeepers.clear();excludedCopies.clear();expandedSections.clear();trashRows=null;trashScope='';families=versionFamilies(s.files,duplicates);
  }finally{clearInterval(scanTimer);locked=false;render()}
 }
 function nav(){const back=by('homeBack');back.hidden=tab==='Przegląd';back.replaceChildren(icon('back'));back.onclick=()=>window.goBack();}
@@ -153,7 +208,7 @@ function viewer(parent,f,vault=false,onReview){
 function modal(heading){const d=by('dialog');if(d.open)d.close();by('details').replaceChildren();by('actions').replaceChildren();el('h2',heading,by('details'));button(by('actions'),'Zamknij',()=>d.close());d.showModal();return by('details')}
 function scrollTopOfPage(){document.querySelector('main').scrollTop=0;window.scrollTo(0,0)}
 function jump(t){phoneGroup=null;copyGroup=null;filterText='';tab=t;render();scrollTopOfPage()}
-function shortVersion(f){const v=version(f.path);return v?.label?.replace(/\brc\s*(\d+)/i,'RC$1')||base(f.path)}
+function shortVersion(f){const v=identity(f);return v?.label?.replace(/\brc\s*(\d+)/i,'RC$1')||base(f.path)}
 function variantLabels(files){
  const names=files.map(shortVersion),counts=new Map();for(const name of names)counts.set(name,(counts.get(name)||0)+1);
  return names.map((n,i)=>counts.get(n)===1?n:n+' · '+(i+1));
@@ -238,11 +293,12 @@ function overview(){
 function searchBox(host,placeholder,onSearch){const box=el('label',null,host,'searchbox');box.append(icon('search'));const input=el('input',null,box);input.type='search';input.placeholder=placeholder;input.setAttribute('aria-label',placeholder);input.value=filterText;input.oninput=()=>{filterText=input.value;onSearch()}}
 function groupButton(host,g,label,handler,active){const b=button(host,'',handler,'group-link'+(active?' active':''));b.append(icon('file'));const stack=el('span',null,b);el('b',label,stack);el('small',(doneGroup(g,tab)?'Przejrzano':'Do przejrzenia')+' · '+g.length+' plików · '+fmt(g.reduce((n,f)=>n+f.size,0)),stack);b.append(icon('chevron'));return b}
 function copyDetail(host,g){
- const title=el('div',null,host,'detail-heading');const suggestion=duplicateChoice(g,copyKeepers.get(g[0].id));el('h2',base(suggestion.keeper.path),title);el('small','Identyczna zawartość · '+fmt(g[0].size)+' każdy',title);
+ const estimate=cleanupEstimates(families,duplicates,trashRows),planIds=new Set(android?androidCopyPlan(estimate).map(p=>p.f.id):[]);
+ const title=el('div',null,host,'detail-heading');const suggestion=estimate.copyChoices.get(g);el('h2',base(suggestion.keeper.path),title);el('small','Identyczna zawartość · '+fmt(g[0].size)+' każdy',title);
  for(const f of g){const row=el('div',null,host,'location');const k=g.find(x=>numbered(f,x));
  if(k){const check=el('input',null,row);check.type='checkbox';check.checked=chosen.has(f.id);check.setAttribute('aria-label','Wybierz do kwarantanny '+f.path);check.onchange=()=>{copyChecked.delete(g[0].id);if(check.checked)chosen.set(f.id,k.id);else chosen.delete(f.id);render()}}
- const label=fileLabel(row,f);el('small',android?(suggestion.keeper===f?'Zachowaj':androidCopyPlan(cleanupEstimates(families,duplicates,trashRows)).some(p=>p.f.id===f.id)?'Do usunięcia po potwierdzeniu':'Zachowaj — poza planem usuwania'):(chosen.has(f.id)?'Do kwarantanny':'Zostaje na dysku'),label);viewer(row,f);if(android&&suggestion.keeper!==f){button(row,'Zachowaj ten plik',()=>{copyKeepers.set(g[0].id,f.id);excludedCopies.delete(f.id);render()});const allowed=androidCopyPlan(cleanupEstimates(families,duplicates,trashRows)).some(p=>p.f.id===f.id);if(allowed)button(row,'Nie usuwaj',()=>{excludedCopies.add(f.id);render()});else if(excludedCopies.has(f.id))button(row,'Przywróć rekomendację',()=>{excludedCopies.delete(f.id);render()})}}
- const n=g.filter(f=>chosen.has(f.id)).length;const active=android?androidCopyPlan(cleanupEstimates(families,duplicates,trashRows)).filter(p=>g.includes(p.f)):[];el('p',android?'Do usunięcia: '+active.length+' z '+g.length+' plików po potwierdzeniu.':n?'Plan: do kwarantanny '+n+' z '+g.length+' plików.':'Plan: wszystkie kopie zostają na dysku.',host);if(n&&!android)button(host,'Sprawdź wybrane pliki',plan,'primary');const id=g[0].id;button(host,'Wróć do sprzątania',()=>{copyChecked.add(id);jump('Sprzątanie')},'primary');
+ const label=fileLabel(row,f);el('small',android?(suggestion.keeper===f?'Zachowaj':planIds.has(f.id)?'Do usunięcia po potwierdzeniu':'Zachowaj — poza planem usuwania'):(chosen.has(f.id)?'Do kwarantanny':'Zostaje na dysku'),label);viewer(row,f);if(android&&suggestion.keeper!==f){button(row,'Zachowaj ten plik',()=>{copyKeepers.set(g[0].id,f.id);excludedCopies.delete(f.id);render()});const allowed=planIds.has(f.id);if(allowed)button(row,'Nie usuwaj',()=>{excludedCopies.add(f.id);render()});else if(excludedCopies.has(f.id))button(row,'Przywróć rekomendację',()=>{excludedCopies.delete(f.id);render()})}}
+ const n=g.filter(f=>chosen.has(f.id)).length;const active=android?g.filter(f=>planIds.has(f.id)):[];el('p',android?'Do usunięcia: '+active.length+' z '+g.length+' plików po potwierdzeniu.':n?'Plan: do kwarantanny '+n+' z '+g.length+' plików.':'Plan: wszystkie kopie zostają na dysku.',host);if(n&&!android)button(host,'Sprawdź wybrane pliki',plan,'primary');const id=g[0].id;button(host,'Wróć do sprzątania',()=>{copyChecked.add(id);jump('Sprzątanie')},'primary');
 }
 
 function copies(){
@@ -287,12 +343,12 @@ function versions(){
  list.replaceChildren();const q=filterText.trim().toLocaleLowerCase(),filtered=families.filter(g=>!q||g.some(f=>f.path.toLocaleLowerCase().includes(q)));
  if(!filtered.length){el('p','Brak wyników.',list);if(detail)detail.replaceChildren();return}
  const active=filtered.includes(phoneGroup)?phoneGroup:filtered[0];
- for(const g of filtered)groupButton(list,g,g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path),()=>{phoneGroup=g;if(android){render();scrollTopOfPage()}else draw()},!!detail&&g===active);
+ for(const g of filtered)groupButton(list,g,familyTitle(g),()=>{phoneGroup=g;if(android){render();scrollTopOfPage()}else draw()},!!detail&&g===active);
  if(detail){detail.replaceChildren();phoneVersionDetail(active,detail)}}
  searchBox(left,'Szukaj wersji',draw);left.append(list);draw()
 }
 function phoneVersionDetail(g,host){
- const name=g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path);
+ const name=familyTitle(g);
  if(android){by('title').textContent='Przegląd wersji';by('status').textContent='';button(host,'‹ Wersje',()=>{phoneGroup=null;render()},'back')}
  el('h2',name,host);const key=g[0].id,workflow=getReview(g),labels=variantLabels(workflow.order),decision=decisions.get(key);
  const finish=keep=>{decisions.set(key,keep);workflow.finished=true;render()};
@@ -324,14 +380,14 @@ function phoneVersionDetail(g,host){
 const reviewSteps=new Map(),copyChecked=new Set();
 function simpleVersionDetail(g,host){
  const key=g[0].id,preferred=decisions.has(key)?decisions.get(key):numericKeeper(g);
- el('h2',g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path),host);
- const summary=card(host);el('b',preferred?'Wybrana wersja do zachowania':'Zachowaj wszystkie',summary);if(preferred)fileLabel(summary,preferred);
- el('p','Wybór wersji nie usuwa pozostałych plików.',summary);
+ el('h2',familyTitle(g),host);
+ const summary=card(host);el('b',preferred?'Wybrana wersja do zachowania':'Zachowaj wszystkie',summary);if(preferred){fileLabel(summary,preferred);if(preferred.apk)el('small','Wersja '+shortVersion(preferred)+' · '+preferred.apk.id,summary)}
+ el('p','Pozostałe wersje możesz przejrzeć poniżej.',summary);
  const controls=el('div',null,host,'buttons');const sort=el('select',null,controls);sort.setAttribute('aria-label','Sortowanie');for(const [v,n] of [['version','Najwyższa wersja'],['date','Najnowsza data'],['size','Największy rozmiar'],['name','Nazwa']]){const o=el('option',n,sort);o.value=v}
  const selected=new Set();const cmp=button(controls,'Porównaj wybrane (0/2)',()=>{const f=g.filter(x=>selected.has(x.id));if(f.length===2)return compare(f[0],f[1])});cmp.disabled=true;
  button(controls,'Zachowaj wszystkie',()=>{decisions.set(key,null);getReview(g).finished=true;render()});
  const listing=el('div',null,host,'detail-files');
- function draw(){listing.replaceChildren();const order=[...g].sort((a,b)=>sort.value==='size'?b.size-a.size:sort.value==='date'?b.time-a.time:sort.value==='name'?base(a.path).localeCompare(base(b.path),'pl',{numeric:true}):(version(b.path)?.num||'').localeCompare(version(a.path)?.num||'','pl',{numeric:true})||b.time-a.time);
+ function draw(){listing.replaceChildren();const order=[...g].sort((a,b)=>sort.value==='size'?b.size-a.size:sort.value==='date'?b.time-a.time:sort.value==='name'?base(a.path).localeCompare(base(b.path),'pl',{numeric:true}):compareRelease(b,a)||b.time-a.time);
  for(const f of order){const p=card(listing);const row=el('div',null,p,'row');const c=el('input',null,row);c.type='checkbox';c.checked=selected.has(f.id);c.setAttribute('aria-label','Porównaj '+base(f.path));c.onchange=()=>{if(c.checked){if(selected.size>=2){c.checked=false;return}selected.add(f.id)}else selected.delete(f.id);cmp.textContent='Porównaj wybrane ('+selected.size+'/2)';cmp.disabled=selected.size!==2};fileLabel(row,f);
  const actions=el('div',null,p,'buttons');viewer(actions,f);if(preferred?.id===f.id)el('b','Zachowaj',actions,'pair-label');else button(actions,'Wskaż do zachowania',()=>{decisions.set(key,f);getReview(g).finished=true;render()});
  if(!android&&preferred&&preferred.id!==f.id&&f.versionEligible&&preferred.versionEligible)button(actions,'Sprawdź przed kwarantanną',()=>compare(f,preferred,true));
@@ -368,39 +424,74 @@ function toolsMenu(host){
  const b=button(grid,'',()=>jump(target),'tool-tile'+(target==='Czyszczenie dysku'?' wipe':''));b.append(icon(key));el('b',label,b);el('small',desc,b)}
 }
 function fileMeta(host,f){fileLabel(host,f)}
+function compareNumbers(a,b){
+ const left=a.split('.'),right=b.split('.');
+ for(let i=0;i<Math.max(left.length,right.length);i++){
+  const x=(left[i]||'0').replace(/^0+/,''),y=(right[i]||'0').replace(/^0+/,'');
+  if(x!==y)return x.length-y.length||(x<y?-1:1);
+ }
+ return 0;
+}
+function compareRelease(a,b){
+ const x=identity(a),y=identity(b);
+ if(a.apk&&b.apk){
+  const code=compareNumbers(a.apk.code,b.apk.code);
+  if(code||a.apk.name===b.apk.name)return code;
+  const left=version('release-'+(a.apk.name||'')+'.apk'),right=version('release-'+(b.apk.name||'')+'.apk');
+  if(!left?.num||!right?.num)return 0;
+  return compareNumbers(left.num,right.num)||stageOrder[left.stage]-stageOrder[right.stage]||compareNumbers(left.index,right.index);
+ }
+ return compareNumbers(x.num,y.num)||stageOrder[x.stage]-stageOrder[y.stage]||compareNumbers(x.index,y.index);
+}
+function hasNumber(f){return !!(f.apk?.id||identity(f)?.num)}
 function numericRecommendation(g,exact=duplicates){
- const known=g.filter(f=>version(f.path)?.num);if(!known.length){
- const dated=g.filter(f=>Number(f.time)>0).sort((a,b)=>b.time-a.time);
- if(dated.length&&(!dated[1]||dated[0].time>dated[1].time))return {keeper:dated[0],reason:'Najnowsza data modyfikacji — brak numerów wersji.',byDate:true};
- if(dated.length){const latest=dated.filter(f=>f.time===dated[0].time);if(exact.some(x=>latest.every(f=>x.some(k=>k.id===f.id))))return {keeper:duplicateChoice(latest).keeper,reason:'Najnowsza data modyfikacji; identyczne kopie.',byDate:true};}
- return {keeper:null,reason:'Brak rozstrzygającej daty lub numeru — wybierz ręcznie.'};}
- const rank=(a,b)=>version(b.path).num.localeCompare(version(a.path).num,'pl',{numeric:true});
- const ordered=[...known].sort(rank),highest=ordered.filter(f=>rank(ordered[0],f)===0);
- if(highest.length>1&&!exact.some(x=>highest.every(f=>x.some(k=>k.id===f.id)))){const dated=[...highest].sort((a,b)=>b.time-a.time);if(dated[0].time>dated[1].time)return {keeper:dated[0],reason:'Ten sam numer; rekomendacja na podstawie najnowszej daty.',byDate:true};return {keeper:null,reason:'Ten sam numer i brak rozstrzygającej daty — wybierz ręcznie.'};}
- const keeper=duplicateChoice(highest).keeper;
- return {keeper,reason:known.length<g.length?'Najwyższy rozpoznany numer; nieoznaczone wersje wymagają sprawdzenia.':'Najwyższy rozpoznany numer wersji.'};
+ const known=g.filter(hasNumber);
+ const ordered=known.length?known:g.every(f=>identity(f)?.stage)?g:[];
+ const ranked=ordered.length?[...ordered].sort((a,b)=>compareRelease(b,a)):[];
+ const top=ranked.length?ranked.filter(f=>!compareRelease(f,ranked[0])):g;
+ const reason=ranked.length?(known.length>0&&known.length<g.length?'Najwyższa rozpoznana wersja. Sprawdź również pliki bez numeru.':g[0].apk?'Wersja odczytana z pakietu APK.':'Najwyższa rozpoznana wersja.'):'Najnowsza data modyfikacji.';
+ if(top.length===1)return {keeper:top[0],reason};
+ if(exact.some(c=>top.every(f=>c.includes(f))))return {keeper:duplicateChoice(top).keeper,reason};
+ const dates=[...top].sort((a,b)=>b.time-a.time);
+ if(dates[0].time>0){
+  const latest=dates.filter(f=>f.time===dates[0].time);
+  if(latest.length===1||exact.some(c=>latest.every(f=>c.includes(f))))return {keeper:duplicateChoice(latest).keeper,reason:'Najnowsza data modyfikacji.',byDate:true};
+ }
+ return {keeper:null,reason:'Brak rozstrzygającej wersji lub daty. Wybierz plik ręcznie.'};
 }
 function numericKeeper(g){return numericRecommendation(g).keeper}
-function productKey(g){const f=g.find(f=>version(f.path));if(!f)return base(g[0].path);const v=version(f.path),n=namedFile(f.path);return packages.has(n.ext)||n.ext.startsWith('tar.')?v.key.replace(/\.(?:tar\.(?:gz|xz|bz2)|[^.]+)$/,'').replace(/ (?:source|sources|src|zrodla|zrodła)$/,''):v.key}
-function variantName(g){const f=g.find(f=>version(f.path))||g[0],n=namedFile(f.path);return ({apk:'Android · APK',aab:'Android · AAB',exe:'Windows · EXE',msi:'Windows · MSI'}[n.ext]||((version(f.path)?.key||'').match(/ (source|sources|src|zrodla|zrodła)\./)?'Źródła · ':'')+n.ext.toUpperCase())}
-
+function productKey(g){const f=g[0],v=identity(f);return f.apk?'apk:'+f.apk.id:v.pack?v.product:g}
+function familyTitle(g){const v=identity(g.find(f=>version(f.path))||g[0]);return v.pack?v.title:v.title+'.'+v.ext}
+function variantName(g){const v=identity(g.find(f=>identity(f).marked)||g[0]);return [({apk:'Android · APK',aab:'Android · AAB',exe:'Windows · EXE',msi:'Windows · MSI'}[v.ext]||v.ext.toUpperCase()),v.flavor].filter(Boolean).join(' · ')}
 const expandedSections=new Set(), excludedCopies=new Set();
 let cleanupListener=null;
 window.cleanupProgress=e=>{if(cleanupListener)cleanupListener(e)};
 function safeAndroidPath(f){return /^\/storage\/emulated\/0\/(Download|Documents|DCIM|Pictures|Movies|Music|Podcasts|Audiobooks|Recordings)\//.test(f.path)&&!protectedFile(f)&&f.size>0}
-function androidCopyPlan(estimate){const out=[];for(const g of duplicates){const k=duplicateChoice(g,copyKeepers.get(g[0].id)).keeper;if(!safeAndroidPath(k))continue;for(const f of g)if(estimate.copyItems.has(f.id)&&safeAndroidPath(f)&&!excludedCopies.has(f.id))out.push({f,k})}return out}
+function androidCopyPlan(estimate){const out=[];for(const g of duplicates){const k=estimate.copyChoices.get(g).keeper;if(!safeAndroidPath(k))continue;for(const f of g)if(estimate.copyItems.has(f.id)&&safeAndroidPath(f)&&!excludedCopies.has(f.id))out.push({f,k})}return out}
 
 let trashRows=null,trashScope='',trashLoading=false;
 function trashPath(f){return /(?:^|\/)Android\/\.Trash\//i.test(f.path.replace(/\\/g,'/'))}
 function cleanupEstimates(families,duplicates,trash,decisionMap=decisions,copyMap=copyKeepers){
- const versionItems=new Map(),copyItems=new Map(),trashItems=new Map(),kept=new Set();
- for(const g of families){const k=decisionMap.has(g[0].id)?decisionMap.get(g[0].id):numericRecommendation(g,duplicates).keeper;if(k)kept.add(k.id);else for(const f of g)kept.add(f.id)}
- for(const g of duplicates){const r=duplicateChoice(g,copyMap.get(g[0].id));kept.add(r.keeper.id);for(const f of r.candidates)if(!protectedFile(f)&&!trashPath(f))copyItems.set(f.id,f)}
- for(const id of kept)copyItems.delete(id);
- for(const g of families){const k=decisionMap.has(g[0].id)?decisionMap.get(g[0].id):numericRecommendation(g,duplicates).keeper;if(k)for(const f of g)if(!kept.has(f.id)&&!copyItems.has(f.id)&&!protectedFile(f)&&!trashPath(f))versionItems.set(f.id,f)}
+ const versionItems=new Map(),copyItems=new Map(),trashItems=new Map(),kept=new Set(),preferred=new Map(),copyChoices=new Map();
+ for(const g of families){
+  const manual=decisionMap.has(g[0].id),keep=manual?decisionMap.get(g[0].id):numericRecommendation(g,duplicates).keeper;
+  preferred.set(g,keep);
+  for(const f of g)if(!keep||keep===f||(!manual&&hasNumber(keep)&&!hasNumber(f)))kept.add(f.id);
+ }
+ for(const g of duplicates){
+  const explicit=copyMap.get(g[0].id);
+  const retained=g.filter(f=>kept.has(f.id)&&!protectedFile(f));
+  const choice=duplicateChoice(g,explicit??(retained.length?duplicateChoice(retained).keeper.id:null));
+  copyChoices.set(g,choice);
+  if(explicit!=null)kept.add(choice.keeper.id);
+  for(const f of choice.candidates)if(!kept.has(f.id)&&!protectedFile(f)&&!trashPath(f))copyItems.set(f.id,f);
+ }
+ for(const g of families)if(preferred.get(g))for(const f of g){
+  if(!kept.has(f.id)&&!copyItems.has(f.id)&&!protectedFile(f)&&!trashPath(f))versionItems.set(f.id,f);
+ }
  for(const f of trash||[])if(f.size>0)trashItems.set(f.path||f.id,f);
  const sum=m=>[...m.values()].reduce((n,f)=>n+Number(f.size||0),0);
- return {versions:sum(versionItems),copies:sum(copyItems),trash:sum(trashItems),versionItems,copyItems,trashItems};
+ return {versions:sum(versionItems),copies:sum(copyItems),trash:sum(trashItems),versionItems,copyItems,trashItems,copyChoices};
 }
 function section(host,id,label,detail,gain,draw){
  const p=el('section',null,host,'result-section');const toggle=button(p,'',()=>{const open=!expandedSections.has(id);if(open)expandedSections.add(id);else expandedSections.delete(id);toggle.setAttribute('aria-expanded',String(open));list.hidden=!open;if(open&&!list.dataset.ready){draw(list);list.dataset.ready='1'}},'section-toggle');
@@ -417,10 +508,21 @@ function cleanupOverview(){
  const estimate=cleanupEstimates(families,duplicates,trashRows);const actual=android?androidCopyPlan(estimate):[];const actualIds=new Set(actual.map(p=>p.f.id));const actualBytes=actual.reduce((n,p)=>n+p.f.size,0);
  const total=card();total.classList.add('result-total');el('small','Potencjalny zysk',total);el('h2',fmt(estimate.copies+estimate.versions+estimate.trash),total);
  el('p',android?'Wybrane identyczne kopie: '+actual.length+' · '+fmt(actualBytes)+'. Wersje i kosz pozostają na etapie rekomendacji.':'Oszacowanie, nie ilość miejsca już zwolnionego.',total);
- section(host,'copies','Kopie',duplicates.length+' grup',estimate.copies,list=>{
- for(const g of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){const p=card(list);const suggestion=duplicateChoice(g,copyKeepers.get(g[0].id));const eligible=g.filter(f=>g.some(x=>numbered(f,x)));const pending=g.filter(f=>chosen.has(f.id));
+ const owner=new Map(),nested=new Map(),standalone=[];
+ for(const family of families)for(const f of family)owner.set(f,family);
+ for(const copies of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){
+  const visible=copies.filter(f=>!protectedFile(f)),family=owner.get(visible[0]);
+  if(family&&visible.every(f=>owner.get(f)===family)){
+   if(!nested.has(family))nested.set(family,[]);
+   nested.get(family).push(copies);
+  }else standalone.push(copies);
+ }
+ const copyBytes=groups=>groups.reduce((total,g)=>total+g.reduce((n,f)=>n+(estimate.copyItems.has(f.id)?f.size:0),0),0);
+ const standaloneBytes=copyBytes(standalone);
+ function drawCopies(list,g){
+ const p=card(list);const suggestion=estimate.copyChoices.get(g);const eligible=g.filter(f=>g.some(x=>numbered(f,x)));const pending=g.filter(f=>chosen.has(f.id));
  el('h2',base(suggestion.keeper.path),p);el('small','Identyczne kopie · '+g.length+' plików',p);
- const k=el('div',null,p,'keepbox');el('strong','Rekomendacja: zachowaj 1 plik',k);fileMeta(k,suggestion.keeper);
+ const k=el('div',null,p,'keepbox');el('strong',suggestion.protected.length?'Zachowaj ten plik i kopie chronione':'Rekomendacja: zachowaj 1 plik',k);fileMeta(k,suggestion.keeper);
  el('b','Pozostałe kopie: '+suggestion.candidates.length+' · '+fmt(g.filter(f=>estimate.copyItems.has(f.id)).reduce((n,f)=>n+f.size,0))+' potencjalnego zysku',p);
  if(suggestion.protected.length)el('small',suggestion.protected.length+' w katalogach aplikacji lub chronionych — wymagają osobnej decyzji.',p);
  if(android){const n=g.filter(f=>actualIds.has(f.id));el('p',n.length?'Do usunięcia: '+n.length+' · '+fmt(n.reduce((a,f)=>a+f.size,0)):'Działanie: zachowaj wszystkie.',p,'action-note');if(n.length)button(p,'Zachowaj wszystkie',()=>{for(const f of g)excludedCopies.add(f.id);render()});else if(g.some(f=>excludedCopies.has(f.id)))button(p,'Przywróć rekomendację',()=>{for(const f of g)excludedCopies.delete(f.id);render()});}
@@ -430,18 +532,23 @@ function cleanupOverview(){
  }
  button(p,'Zobacz wszystkie kopie',()=>openGroup(g,'Kopie')).setAttribute('aria-label','Zobacz wszystkie kopie: '+base(g[0].path))}
 
- if(!duplicates.length)el('p','Brak identycznych kopii.',list);
+ section(host,'copies','Kopie',standalone.length+' grup poza wersjami',standaloneBytes,list=>{
+ for(const g of standalone)drawCopies(list,g);
+ if(!standalone.length)el('p',nested.size?'Kopie wydań znajdziesz w sekcji Wersje.':'Brak identycznych kopii.',list);
  });
- section(host,'versions','Wersje',group(families,productKey).length+' grup',estimate.versions,list=>{
+ section(host,'versions','Wersje',group(families,productKey).length+' grup',estimate.versions+estimate.copies-standaloneBytes,list=>{
  for(const sets of group(families,productKey)){
- const p=card(list),key=productKey(sets[0]);el('h2',key==='mytify'?'Mytify':key==='myhrome'?'Myhrome':key==='mylean'||key==='myleaner'?'Mylean':key,p);
+ const p=card(list);el('h2',familyTitle(sets[0]),p);
  el('small','Wersje · '+sets.reduce((n,g)=>n+g.length,0)+' plików',p);
  for(const g of sets){const r=numericRecommendation(g),keep=decisions.has(g[0].id)?decisions.get(g[0].id):r.keeper;
  const part=el('div',null,p,'recommendation-part');el('b',variantName(g)+' · '+g.length+' plików',part);
- const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep)fileMeta(k,keep);
+ const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep){fileMeta(k,keep);if(keep.apk)el('small','Wersja '+shortVersion(keep)+' · '+keep.apk.id,k)}
  el('small',decisions.has(g[0].id)?'Twój wybór.':r.reason,part);
- const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);el('p',keep?'Potencjalny zysk: '+fmt(saving):'Brak rekomendacji usunięcia.',part);
- button(part,'Zobacz wszystkie wersje',()=>openGroup(g,'Wersje')).setAttribute('aria-label','Zobacz wszystkie wersje: '+(g.map(f=>version(f.path)?.key).find(Boolean)||base(g[0].path)))}
+ const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);el('p',keep?'Starsze lub pozostałe wersje · '+fmt(saving):'Brak rekomendacji usunięcia.',part);
+ const copies=nested.get(g)||[];
+ if(copies.length){const details=el('details',null,part);el('summary','Identyczne kopie · '+fmt(copyBytes(copies)),details);
+ details.ontoggle=()=>{if(details.open&&!details.dataset.ready){for(const c of copies)drawCopies(details,c);details.dataset.ready='1'}}}
+ button(part,'Zobacz wszystkie wersje',()=>openGroup(g,'Wersje')).setAttribute('aria-label','Zobacz wszystkie wersje: '+(familyTitle(g)))}
  }
 
  if(!families.length)el('p','Brak grup wersji.',list);
@@ -467,7 +574,7 @@ async function runAndroidCleanup(plan){
  locked=true;const host=by('body');host.replaceChildren();const p=card();el('h2','Sprzątanie',p);const bar=el('progress',null,p,'operation-progress');bar.max=plan.length;bar.value=0;const status=el('p','Weryfikacja plików…',p);
  const stop=el('button','Zatrzymaj',p,'danger');stop.onclick=()=>{stop.disabled=true;rpc('cleanupCancel').catch(e=>{status.textContent=e.message;stop.disabled=false})};
  cleanupListener=e=>{bar.value=e.done;status.textContent=e.done+' / '+e.total+' · '+e.path+' · '+fmt(e.bytes)};
- try{const r=await rpc('cleanupCopies',JSON.stringify(plan.map(({f,k})=>[f.id,k.id])));const removed=new Set(r.removed.map(String));state.files=state.files.filter(f=>!removed.has(String(f.id)));duplicates=duplicates.map(g=>g.filter(f=>!removed.has(String(f.id)))).filter(g=>g.length>1);families=versionFamilies(state.files);decisions.clear();copyKeepers.clear();excludedCopies.clear();trashRows=null;
+ try{const r=await rpc('cleanupCopies',JSON.stringify(plan.map(({f,k})=>[f.id,k.id])));const removed=new Set(r.removed.map(String));state.files=state.files.filter(f=>!removed.has(String(f.id)));duplicates=duplicates.map(g=>g.filter(f=>!removed.has(String(f.id)))).filter(g=>g.length>1);families=versionFamilies(state.files,duplicates);decisions.clear();copyKeepers.clear();excludedCopies.clear();trashRows=null;
  host.replaceChildren();const out=card();el('h2',r.cancelled?'Sprzątanie zatrzymane':r.failed.length?'Sprzątanie częściowe':'Sprzątanie zakończone',out);
  el('p',fmt(r.bytes)+' usuniętych danych',out,'op-result');el('p','Usunięte pliki: '+r.removed.length+' / '+r.total,out);el('p','Pominięte lub nieprzetworzone: '+(r.total-r.removed.length),out);for(const f of r.failed)el('p',f.path+' — '+f.error,out,'warn');
  button(out,'Gotowe',()=>jump('Przegląd'),'primary');button(out,'Wróć do wyników',()=>jump('Sprzątanie'));
