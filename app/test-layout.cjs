@@ -27,6 +27,17 @@ const {chromium}=require('playwright-core');
   });
   await page.getByText('91 GB',{exact:true}).waitFor();
   await page.screenshot({path:'screens/'+name+'-przeglad.png'});
+  // Both entry points must preserve arbitrary file search and native preview.
+  for(const entry of [/Stan dysku/,/^Zajętość/]){
+    const target=entry.source.startsWith('^')?page.locator('.results-grid').getByRole('button',{name:entry}):page.locator('.tool-grid').getByRole('button',{name:entry});
+    await target.click();
+    await page.getByRole('button',{name:'Znajdź plik do podglądu',exact:true}).click();
+    await page.getByRole('searchbox',{name:'Szukaj nazwy lub ścieżki'}).fill('Umowa_final');
+    await page.getByRole('dialog').getByRole('button',{name:/Umowa_final.docx/}).click();
+    assert.equal(await page.getByRole('dialog').count(),0);
+    await page.locator('aside button').filter({hasText:'Przegląd'}).click();
+    await page.getByText('91 GB',{exact:true}).waitFor();
+  }
   await page.getByRole('button',{name:/Identyczne kopie/}).click();
   if(mobile)await page.locator('.group-link').first().click();
   await page.locator('.location').first().waitFor();assert.equal(await page.locator('.location').count(),2);

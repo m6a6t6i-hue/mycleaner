@@ -122,9 +122,8 @@ find("scan-proof-B.bin")
 print("One scan found byte-identical files in Documents and Download.")
 
 find("Przegląd",tap=True)
-# Scroll the results area to the last tile on short portrait displays.
-adb("shell","input","swipe","530","1100","530","520","350")
-find("Zajętość",tap=True)
+# Use the new main-menu tile directly instead of swiping to a legacy result tile.
+find("Stan dysku",tap=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True)
     # The search field receives focus as soon as the picker opens.
