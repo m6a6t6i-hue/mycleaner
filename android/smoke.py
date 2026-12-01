@@ -291,8 +291,20 @@ with tempfile.TemporaryDirectory() as folder:
     duplicate.write_bytes(b"combined cleanup fixture"*4096)
     seed(duplicate,"Documents","combined-A.bin")
     seed(duplicate,"Download","combined-B.bin")
+# Old partial download is opt-in; fresh partial and arbitrary .tmp must survive.
+with tempfile.TemporaryDirectory() as folder:
+    tmp=Path(folder)/"partial"
+    tmp.write_bytes(b"unfinished test download")
+    for name in ["qa-old.crdownload","qa-new.crdownload","qa-keep.tmp"]:
+        adb("push",str(tmp),"/data/media/0/Download/"+name)
+    adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-old.crdownload")
+    adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-keep.tmp")
 find("Wróć",tap=True,exact=True)
 find("Rozpocznij skanowanie",tap=True)
+find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
+find("0 wybranych / 1 do sprawdzenia",scroll=True)
+find("Usuń qa-old.crdownload",tap=True,exact=True,scroll=True)
+find("1 wybranych / 1 do sprawdzenia",scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
 # Background cleanup; it must not rely on WebView issuing per-file RPC calls.
@@ -302,6 +314,15 @@ adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("Usunięte pliki: 1 / 1",scroll=True)
 find("Usunięte wersje: 1 / 1",scroll=True)
 find("Usunięte z kosza: 1 / 1",scroll=True)
+find("Usunięte tymczasowe: 1 / 1",scroll=True)
+for name in ["qa-new.crdownload","qa-keep.tmp"]:
+    assert adb("shell","cat","/data/media/0/Download/"+name).strip()=="unfinished test download"
+try:
+    adb("shell","ls","/data/media/0/Download/qa-old.crdownload")
+except subprocess.CalledProcessError:
+    pass
+else:
+    raise AssertionError("Selected old partial still exists")
 combined_survivors=[]
 for path in ["/data/media/0/Documents/QA/combined-A.bin","/data/media/0/Download/QA/combined-B.bin"]:
     try:

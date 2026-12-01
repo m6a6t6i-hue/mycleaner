@@ -20,11 +20,12 @@ final class DeviceScan {
         String digest;
         JSONObject apk;
         final boolean versionEligible;
+        TemporaryEngine.Snapshot temporary;
         Item(File file){path=file;size=file.length();time=file.lastModified();versionEligible=VersionVault.eligible(file);}
         boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
         JSONObject json(int i)throws JSONException{
             return new JSONObject().put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
-                .put("apk",apk).put("versionEligible",versionEligible).put("hash",digest).put("size",size).put("time",time).put("group",group);
+                .put("apk",apk).put("temporaryEligible",temporary!=null).put("versionEligible",versionEligible).put("hash",digest).put("size",size).put("time",time).put("group",group);
         }
     }
     final List<Item> items=new ArrayList<>();
@@ -83,8 +84,9 @@ final class DeviceScan {
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(f.isFile()&&f.canRead()){
                     Item i=new Item(f);
+                    if(TemporaryEngine.partialName(f))try{i.temporary=TemporaryEngine.inspect(f);}catch(Exception ignored){}
                     if(f.getName().toLowerCase(Locale.ROOT).endsWith(".apk"))i.apk=apkInfo(f);
-                    items.add(i);if(i.size>0&&!f.getName().startsWith("."))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
+                    items.add(i);if(i.size>0&&!f.getName().startsWith(".")&&!TemporaryEngine.partialName(f))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
                 }else skipped++;
             }
         }

@@ -108,3 +108,8 @@ assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:1110000
 assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:11100000000},mode:'delete'}]),12000000000);
 
 assert.equal(context.plannedDeleteBytes([{f:{size:900}}],[{f:{size:10800},mode:'delete'}],[{size:300}]),12000);
+
+assert.equal(context.partialDownload({path:'Download/movie.mp4.crdownload'}),true);
+assert.equal(context.partialDownload({path:'Download/notes.tmp'}),false);
+assert.equal(context.duplicateGroups([[f('tmp','Download/file.crdownload'),f('ok','Download/file.mp4')]]).length,0);
+assert.equal(context.plannedDeleteBytes([],[],[],[{size:512}]),512);

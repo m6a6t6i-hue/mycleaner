@@ -123,16 +123,18 @@ public final class OperationService extends Service {
     }
     private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
     private JSONObject cleanup(Job j)throws Exception{
-        JSONArray copies=j.args.getJSONArray(0),versions=j.args.getJSONArray(1),bin=j.args.getJSONArray(2);
-        int total=copies.length()+versions.length()+bin.length();if(total<1||total>30000||copies.length()>10000)throw new IOException("Nieprawidłowa liczba operacji.");
+        JSONArray copies=j.args.getJSONArray(0),versions=j.args.getJSONArray(1),bin=j.args.getJSONArray(2),temporary=j.args.optJSONArray(3);if(temporary==null)temporary=new JSONArray();
+        int total=copies.length()+versions.length()+bin.length()+temporary.length();if(total<1||total>30000||copies.length()>10000)throw new IOException("Nieprawidłowa liczba operacji.");
         if(!allowed(this))throw new IOException("Brak dostępu.");
         Set<Integer> targets=new HashSet<>(),copyTargets=new HashSet<>(),versionKeepers=new HashSet<>();Set<String> trashIds=new HashSet<>();
         for(int i=0;i<copies.length();i++){JSONArray p=copies.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);if(f<0||k<0||f>=files.size()||k>=files.size()||f==k||!targets.add(f))throw new IOException("Nieprawidłowy plan kopii.");copyTargets.add(f);}
         for(int i=0;i<versions.length();i++){JSONArray p=versions.getJSONArray(i);int f=p.getInt(0),k=p.getInt(1);String mode=p.getString(2);if(f<0||k<0||f>=files.size()||k>=files.size()||f==k||!targets.add(f)||!Arrays.asList("delete","move").contains(mode))throw new IOException("Nieprawidłowy plan wersji.");versionKeepers.add(k);}
+        for(int i=0;i<temporary.length();i++){int f=temporary.getInt(i);if(f<0||f>=files.size()||files.get(f).temporary==null||!targets.add(f))throw new IOException("Nieprawidłowy plan plików tymczasowych.");}
+        for(int i=0;i<copies.length();i++)if(TemporaryEngine.partialName(files.get(copies.getJSONArray(i).getInt(1)).path))throw new IOException("Niedokończone pobranie nie może być zachowywaną kopią.");
         for(int k:versionKeepers)if(targets.contains(k))throw new IOException("Plan usuwa zachowywaną wersję.");
         for(int i=0;i<bin.length();i++){String id=bin.getString(i);if(!trashIds.add(id)||!trash.trashSnapshot.containsKey(id))throw new IOException("Nieprawidłowy plan kosza.");}
-        File disk=Environment.getExternalStorageDirectory();long before=disk.getUsableSpace(),copyBytes=0,versionBytes=0,trashBytes=0;
-        int copyCount=0,deleted=0,moved=0,trashCount=0,done=0,moveTotal=0;
+        File disk=Environment.getExternalStorageDirectory();long before=disk.getUsableSpace(),copyBytes=0,versionBytes=0,trashBytes=0,tempBytes=0;
+        int copyCount=0,deleted=0,moved=0,trashCount=0,tempCount=0,done=0,moveTotal=0;
         JSONArray failed=new JSONArray();
         for(int i=0;i<versions.length();i++)if(versions.getJSONArray(i).getString(2).equals("move"))moveTotal++;
         if(copies.length()>0&&!j.stop.get()){
@@ -154,8 +156,16 @@ public final class OperationService extends Service {
             cleanupProgress(j,++done,total,"Kosz · "+done+" / "+total,copyBytes+versionBytes+trashBytes);
         }
         if(bin.length()>0)history("trash",trashBytes,trashCount,j.stop.get()?"cancelled":trashCount<bin.length()?"partial":"ok");
+        for(int i=0;i<temporary.length()&&!j.stop.get();i++){
+            DeviceScan.Item f=files.get(temporary.getInt(i));
+            try{tempBytes+=TemporaryEngine.remove(f,j.stop);tempCount++;}
+            catch(InterruptedIOException ex){j.stop.set(true);break;}
+            catch(Exception ex){failed.put(new JSONObject().put("path",f.path.getAbsolutePath()).put("error",ex.getMessage()==null?"Błąd usuwania":ex.getMessage()));}
+            cleanupProgress(j,++done,total,"Pliki tymczasowe · "+done+" / "+total,copyBytes+versionBytes+trashBytes+tempBytes);
+        }
+        if(temporary.length()>0)history("temporary",tempBytes,tempCount,j.stop.get()?"cancelled":tempCount<temporary.length()?"partial":"ok");
         files=Collections.emptyList();vault.reset();trash.reset();
-        return new JSONObject().put("bytes",copyBytes+versionBytes+trashBytes).put("freeBefore",before).put("freeAfter",disk.getUsableSpace()).put("copies",copyCount).put("copyTotal",copies.length()).put("versions",deleted).put("versionTotal",versions.length()-moveTotal).put("moved",moved).put("moveTotal",moveTotal).put("trash",trashCount).put("trashTotal",bin.length()).put("skipped",total-copyCount-deleted-moved-trashCount).put("failed",failed).put("partial",failed.length()>0).put("cancelled",j.stop.get());
+        return new JSONObject().put("bytes",copyBytes+versionBytes+trashBytes+tempBytes).put("freeBefore",before).put("freeAfter",disk.getUsableSpace()).put("copies",copyCount).put("copyTotal",copies.length()).put("versions",deleted).put("versionTotal",versions.length()-moveTotal).put("moved",moved).put("moveTotal",moveTotal).put("trash",trashCount).put("trashTotal",bin.length()).put("temporary",tempCount).put("temporaryTotal",temporary.length()).put("skipped",total-copyCount-deleted-moved-trashCount-tempCount).put("failed",failed).put("partial",failed.length()>0).put("cancelled",j.stop.get());
     }
     @Override public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}
 }

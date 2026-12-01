@@ -62,3 +62,6 @@ Osobny skan dostępnych plików kosza MediaStore i Android/.Trash, miniatur w zn
 
 ## 0.2.34 – obrazy nośników Android
 Bez roota: odczyt losowy obrazu przez systemowy selektor dokumentów, w usłudze foreground. Carving ciągłych JPEG, PNG (CRC chunków) i WAV (struktura RIFF), ograniczenia 256 MiB na plik i 2000 wyników; nie rozpoznaje fragmentacji ani stanu usunięcia. Zapis wybranych wyników na odrębnym lokalnym woluminie przez SAF, SHA-256 przed i po zapisie, bez nadpisywania. Weryfikacja strukturalna nie oznacza poprawnego dekodowania. Windows zachowuje istniejące fls/icat/PhotoRec. Root usunięty z planu. Test JVM obejmuje przekroczenie granicy bufora, uszkodzony CRC, WAV i anulowanie. Integracja SAF wymaga testów na fizycznych nośnikach.
+
+## 0.2.35 – niedokończone pobrania Android
+Osobna kategoria w sprzątaniu, wyłącznie jawnie zaznaczone .crdownload/.part/.download w głównym publicznym Download, starsze niż 30 dni i do 256 MiB. Domyślnie pozostają na dysku: mogą być potrzebne do wznowienia. Wyłączone z automatycznych grup kopii/wersji, nawet gdy świeże. Walidacja ścieżki, projektu, regularnego pliku bez dowiązań i metadanych tożsamości oraz SHA-256 przed usunięciem. Wspólny plan, postęp, wynik i historia. Nie czyścimy ogólnych .tmp, kopii zapasowych ani cache innych aplikacji. Windows – bez zmian w tej wersji.

@@ -34,6 +34,7 @@ final class CleanupEngine {
         if(target==keep||target.group<0||target.group!=keep.group||target.size<=0||target.size!=keep.size
             ||target.digest==null||!target.digest.equals(keep.digest))throw new IOException("Brak potwierdzenia identyczności ze skanu.");
         validatePath(target.path);validatePath(keep.path);
+        if(TemporaryEngine.partialName(target.path)||TemporaryEngine.partialName(keep.path))throw new IOException("Niedokończone pobrania wymagają osobnego wyboru.");
         if(!target.unchanged()||!keep.unchanged()||Files.isSameFile(target.path.toPath(),keep.path.toPath()))
             throw new IOException("Plik zmienił się od skanowania albo wskazano ten sam plik.");
         MessageDigest md=MessageDigest.getInstance("SHA-256");

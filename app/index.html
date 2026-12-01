@@ -112,8 +112,9 @@ function identity(f){
  }
  identities.set(f,v);return v;
 }
-function protectedFile(f){return f.path.replace(/\\/g,'/').split('/').some(s=>s.startsWith('.')||/^(Android|WhatsApp|Windows|Program Files(?: \(x86\))?|ProgramData|AppData|backup|backups|node_modules)$/i.test(s))}
-function duplicateGroups(groups){return groups.map(g=>g.filter(f=>f.size>0&&!base(f.path).startsWith('.')&&!trashPath(f))).filter(g=>g.length>1&&g.some(f=>!protectedFile(f)))}
+function partialDownload(f){return /\.(crdownload|part|download)$/i.test(base(f.path))}
+function protectedFile(f){return partialDownload(f)|| f.path.replace(/\\/g,'/').split('/').some(s=>s.startsWith('.')||/^(Android|WhatsApp|Windows|Program Files(?: \(x86\))?|ProgramData|AppData|backup|backups|node_modules)$/i.test(s))}
+function duplicateGroups(groups){return groups.map(g=>g.filter(f=>f.size>0&&!base(f.path).startsWith('.')&&!trashPath(f)&&!partialDownload(f))).filter(g=>g.length>1&&g.some(f=>!protectedFile(f)))}
 const copyKeepers=new Map();
 function copySuffix(f,g){const n=namedFile(f.path);if(n.copy)return true;const stripped=n.stem.replace(/[-_]\d{1,3}$/,'');return stripped!==n.stem&&g.some(k=>k!==f&&namedFile(k.path).key===(stripped+'.'+n.ext).toLowerCase())}
 function duplicateChoice(g,selected=null){
@@ -501,7 +502,9 @@ function androidCopyPlan(estimate,versions=validVersionQueue(estimate)){
  }
  return out;
 }
-const excludedTrash=new Set();
+const excludedTrash=new Set(),selectedTemporary=new Set();
+function temporaryCandidates(files){return (files||[]).filter(f=>f.temporaryEligible===true&&f.size>0&&partialDownload(f))}
+function temporaryPlan(files){return temporaryCandidates(files).filter(f=>selectedTemporary.has(f.id))}
 function androidTrashPlan(rows){return (rows||[]).filter(f=>f.deletable===true&&f.id&&f.size>0&&!excludedTrash.has(f.id))}
 
 let trashRows=null,trashScope='',trashLoading=false;
@@ -536,7 +539,7 @@ function section(host,id,label,detail,gain,draw){
  const list=el('div',null,p,'section-list');list.hidden=!expandedSections.has(id);if(!list.hidden){draw(list);list.dataset.ready='1'}return p;
 }
 async function loadTrash(){if(trashLoading||trashRows!==null)return;trashLoading=true;try{const r=await rpc('trashList');trashRows=Array.isArray(r?.rows)?r.rows:[];trashScope=r?.scope||'Dostępne pliki kosza.'}catch(e){trashRows=[];trashScope='Nie można odczytać kosza: '+e.message}finally{trashLoading=false;if(tab==='Sprzątanie'&&state&&!locked)refreshTrashSection()}}
-function plannedDeleteBytes(copies,versions,trash=[]){return copies.reduce((n,p)=>n+p.f.size,0)+versions.filter(v=>v.mode==='delete').reduce((n,v)=>n+v.f.size,0)+trash.reduce((n,f)=>n+f.size,0)}
+function plannedDeleteBytes(copies,versions,trash=[],temporary=[]){return copies.reduce((n,p)=>n+p.f.size,0)+versions.filter(v=>v.mode==='delete').reduce((n,v)=>n+v.f.size,0)+trash.reduce((n,f)=>n+f.size,0)+temporary.reduce((n,f)=>n+f.size,0)}
 function refreshTrashSection(){
  const existing=by('body').querySelector('[data-section="trash"]');if(!existing)return;
  const estimate=cleanupEstimates(families,duplicates,trashRows);
@@ -553,19 +556,27 @@ function drawTrashSection(host,estimate){
 }
 function updateAndroidPlanSummary(estimate=cleanupEstimates(families,duplicates,trashRows)){
  const versions=validVersionQueue(estimate),copies=androidCopyPlan(estimate,versions),trash=androidTrashPlan(trashRows);
- const bytes=plannedDeleteBytes(copies,versions,trash),moves=versions.filter(v=>v.mode==='move').length,deletes=versions.length-moves;
+ const temporary=temporaryPlan(state?.files),bytes=plannedDeleteBytes(copies,versions,trash,temporary),moves=versions.filter(v=>v.mode==='move').length,deletes=versions.length-moves;
  const total=by('body').querySelector('.result-total h2');if(total)total.textContent=fmt(bytes);
- const desc=by('body').querySelector('.plan-description');if(desc)desc.textContent='Do usunięcia: '+copies.length+' kopii, '+deletes+' wersji, '+trash.length+' z kosza.'+(moves?' Kwarantanna: '+moves+' (0 B zysku).':'');
- const footer=document.querySelector('body>.sticky-actions');if(footer){footer.querySelector('span').textContent='Do usunięcia: '+fmt(bytes);const b=footer.querySelector('button');b.disabled=trashRows===null||!(copies.length+versions.length+trash.length);b.onclick=async()=>{if(!locked)confirmAndroidCleanup(copies,versions,trash)}}
+ const desc=by('body').querySelector('.plan-description');if(desc)desc.textContent='Do usunięcia: '+copies.length+' kopii, '+deletes+' wersji, ' +trash.length+' z kosza, '+temporary.length+' tymczasowych.'+(moves?' Kwarantanna: '+moves+' (0 B zysku).':'');
+ const footer=document.querySelector('body>.sticky-actions');if(footer){footer.querySelector('span').textContent='Do usunięcia: '+fmt(bytes);const b=footer.querySelector('button');b.disabled=trashRows===null||!(copies.length+versions.length+trash.length+temporary.length);b.onclick=async()=>{if(!locked)confirmAndroidCleanup(copies,versions,trash,temporary)}}
+}
+function drawTemporarySection(host){
+ const candidates=temporaryCandidates(state?.files),selected=temporaryPlan(state?.files);
+ section(host,'temporary','Pliki tymczasowe',selected.length+' wybranych / '+candidates.length+' do sprawdzenia',selected.reduce((n,f)=>n+f.size,0),list=>{
+ el('p','Niedokończone pobrania w głównym katalogu Pobrane, starsze niż 30 dni (do 256 MiB). Wybierz tylko te, których nie chcesz wznawiać.',list);
+ if(!candidates.length){el('p','Nie wykryto pasujących plików.',list);return}
+ for(const f of candidates){const row=el('label',null,list,'row'),c=el('input',null,row);c.type='checkbox';c.checked=selectedTemporary.has(f.id);c.setAttribute('aria-label','Usuń '+base(f.path));c.onchange=()=>{if(c.checked)selectedTemporary.add(f.id);else selectedTemporary.delete(f.id);const sectionNode=host.querySelector('[data-section="temporary"]'),gain=sectionNode.querySelector('.gain'),lab=sectionNode.querySelector('.section-label small'),plan=temporaryPlan(state.files);gain.textContent='+'+fmt(plan.reduce((n,f)=>n+f.size,0));lab.textContent=plan.length+' wybranych / '+candidates.length+' do sprawdzenia';updateAndroidPlanSummary()};fileLabel(row,f)}
+ });
 }
 function cleanupOverview(){
  const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');if(android)button(p,'Kwarantanna Mylean',()=>jump('Kwarantanna Android'));return}
  const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);if(android)button(top,'Kwarantanna',()=>jump('Kwarantanna Android'));
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
  const estimate=cleanupEstimates(families,duplicates,trashRows),versions=android?validVersionQueue(estimate):[],actual=android?androidCopyPlan(estimate,versions):[],trash=android?androidTrashPlan(trashRows):[];const actualIds=new Set(actual.map(p=>p.f.id));
- const versionDeletes=versions.filter(v=>v.mode==='delete'),versionMoves=versions.filter(v=>v.mode!=='delete'),deleteBytes=android?plannedDeleteBytes(actual,versions,trash):0;
+ const temporary=android?temporaryPlan(state.files):[],versionDeletes=versions.filter(v=>v.mode==='delete'),versionMoves=versions.filter(v=>v.mode!=='delete'),deleteBytes=android?plannedDeleteBytes(actual,versions,trash,temporary):0;
  const total=card();total.classList.add('result-total');el('small','Do zwolnienia po wykonaniu planu',total);el('h2',fmt(deleteBytes),total);
- el('p',android?'Do usunięcia: '+actual.length+' kopii, '+versionDeletes.length+' wersji, '+trash.length+' z kosza. Kwarantanna: '+versionMoves.length+' (0 B zysku).':'Kwarantanna nie zwalnia miejsca na dysku.',total,'plan-description');
+ el('p',android?'Do usunięcia: '+actual.length+' kopii, '+versionDeletes.length+' wersji, '+trash.length+' z kosza, '+temporary.length+' tymczasowych. Kwarantanna: '+versionMoves.length+' (0 B zysku).':'Kwarantanna nie zwalnia miejsca na dysku.',total,'plan-description');
  if(android)el('small','Niejednoznaczne wersje i chronione lokalizacje pozostają na dysku.',total);
  el('small','Rozmiar danych w planie, nie gwarantowany przyrost wolnego miejsca.',total);
  const owner=new Map(),nested=new Map(),standalone=[];
@@ -617,25 +628,28 @@ function cleanupOverview(){
  if(!families.length)el('p','Brak grup wersji.',list);
  });
  drawTrashSection(host,estimate);
+ if(android)drawTemporarySection(host);
  if(trashRows===null&&!trashLoading)loadTrash();
  if(!families.length&&!duplicates.length)el('p','Nie wykryto grup wersji ani identycznych kopii.',host);
  if(state.files.length>=2)button(host,'Porównaj dowolne dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>a.id!==b.id?compare(a,b):undefined)),'secondary-action');
- const foot=el('div',null,android?document.body:host,'sticky-actions');if(android)document.body.classList.add('has-cleanup-footer');el('span',android?'Do usunięcia: '+fmt(deleteBytes):'Kwarantanna: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',android?()=>confirmAndroidCleanup(actual,versions,trash):plan,'primary');go.disabled=android?(trashRows===null||!actual.length&&!versions.length&&!trash.length):!selected.length;
+ const foot=el('div',null,android?document.body:host,'sticky-actions');if(android)document.body.classList.add('has-cleanup-footer');el('span',android?'Do usunięcia: '+fmt(deleteBytes):'Kwarantanna: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',android?()=>confirmAndroidCleanup(actual,versions,trash,temporary):plan,'primary');go.disabled=android?(trashRows===null||!actual.length&&!versions.length&&!trash.length&&!temporary.length):!selected.length;
 }
-function confirmAndroidCleanup(plan,versions=[],trash=[]){
- if(!plan.length&&!versions.length&&!trash.length)return;const d=modal('Potwierdź sprzątanie');const bytes=plan.reduce((n,p)=>n+p.f.size,0);
+function confirmAndroidCleanup(plan,versions=[],trash=[],temporary=[]){
+ if(!plan.length&&!versions.length&&!trash.length&&!temporary.length)return;const d=modal('Potwierdź sprzątanie');const bytes=plan.reduce((n,p)=>n+p.f.size,0);
  if(plan.length){el('h2','Usuń '+plan.length+' identycznych kopii · '+fmt(bytes),d);el('p','Usunięcie kopii jest trwałe. Mylean ponownie sprawdzi oba pliki.',d,'warn')}
  const moves=versions.filter(v=>v.mode!=='delete'),deletes=versions.filter(v=>v.mode==='delete');
  if(moves.length){el('h2','Przenieś '+moves.length+' wersji do kwarantanny',d);el('p','Możesz je przywrócić. Przeniesienie nie zwalnia miejsca.',d)}
  if(deletes.length){el('h2','Usuń trwale '+deletes.length+' wersji · '+fmt(deletes.reduce((n,v)=>n+v.f.size,0)),d);el('p','Usunięcie różnych wersji jest nieodwracalne.',d,'warn')}
  if(trash.length)el('h2','Opróżnij kosz: '+trash.length+' plików · '+fmt(trash.reduce((n,f)=>n+f.size,0)),d);
+ if(temporary.length){el('h2','Usuń niedokończone pobrania: '+temporary.length+' · '+fmt(temporary.reduce((n,f)=>n+f.size,0)),d);el('p','Utracisz zapisane fragmenty i możliwość wznowienia tych pobrań.',d,'warn')}
  const list=el('details',null,d);el('summary','Pełna lista operacji',list);for(const {f,k} of plan){const p=card(list);el('small','Usuń',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
  for(const {f,k,mode} of versions){const p=card(list);el('small',mode==='delete'?'Usuń trwale':'Do kwarantanny',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
  for(const f of trash){const p=card(list);el('small','Usuń z kosza',p);fileLabel(p,f)}
- button(by('actions'),'Potwierdzam sprzątanie',async()=>{by('dialog').close();await runAndroidCleanup(plan,versions,trash)},'danger');
+ for(const f of temporary){const p=card(list);el('small','Usuń niedokończone pobranie',p);fileLabel(p,f)}
+ button(by('actions'),'Potwierdzam sprzątanie',async()=>{by('dialog').close();await runAndroidCleanup(plan,versions,trash,temporary)},'danger');
 }
-async function runAndroidCleanup(plan,versions=[],trash=[]){
- await androidOperation('cleanup',()=>rpc('cleanupStart',plan.map(({f,k})=>[f.id,k.id]),versions.map(v=>[v.f.id,v.k.id,v.mode]),trash.map(f=>f.id)));
+async function runAndroidCleanup(plan,versions=[],trash=[],temporary=[]){
+ await androidOperation('cleanup',()=>rpc('cleanupStart',plan.map(({f,k})=>[f.id,k.id]),versions.map(v=>[v.f.id,v.k.id,v.mode]),trash.map(f=>f.id),temporary.map(f=>f.id)));
 }
 async function androidOperation(kind,start,existing=null){
  if(locked)return;locked=true;document.querySelectorAll('body>.sticky-actions').forEach(e=>e.remove());document.body.classList.remove('has-cleanup-footer');
@@ -666,7 +680,7 @@ async function androidOperation(kind,start,existing=null){
   if(kind==='cleanup'){
    el('h2',r.cancelled?'Sprzątanie zatrzymane':r.partial?'Sprzątanie częściowe':'Sprzątanie zakończone',out);
    el('p',fmt(r.bytes)+' usuniętych danych',out,'op-result');el('p','Zmiana wolnego miejsca: '+(r.freeAfter<r.freeBefore?'−':'+')+fmt(Math.abs(r.freeAfter-r.freeBefore))+' (pomiar systemowy)',out);
-   el('p','Usunięte pliki: '+r.copies+' / '+r.copyTotal,out);if(r.versionTotal)el('p','Usunięte wersje: '+r.versions+' / '+r.versionTotal,out);if(r.moveTotal)el('p','W kwarantannie: '+r.moved+' / '+r.moveTotal+' wersji · 0 B zwolnione przez przeniesienie',out);if(r.trashTotal)el('p','Usunięte z kosza: '+r.trash+' / '+r.trashTotal,out);el('p','Pominięte lub nieprzetworzone: '+r.skipped,out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
+   el('p','Usunięte pliki: '+r.copies+' / '+r.copyTotal,out);if(r.versionTotal)el('p','Usunięte wersje: '+r.versions+' / '+r.versionTotal,out);if(r.moveTotal)el('p','W kwarantannie: '+r.moved+' / '+r.moveTotal+' wersji · 0 B zwolnione przez przeniesienie',out);if(r.trashTotal)el('p','Usunięte z kosza: '+r.trash+' / '+r.trashTotal,out);if(r.temporaryTotal)el('p','Usunięte tymczasowe: '+r.temporary+' / '+r.temporaryTotal,out);el('p','Pominięte lub nieprzetworzone: '+r.skipped,out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
   }else if(kind==='recoveryCopy'||kind==='recoveryImageCopy'){
    el('h2',r.cancelled?'Odzyskiwanie zatrzymane':r.partial?'Odzyskiwanie częściowe':'Odzyskiwanie zakończone',out);el('p',r.complete+' / '+r.total+' plików · '+fmt(r.bytes),out,'op-result');el('p',r.folder,out);el('p',kind==='recoveryImageCopy'?'Wyodrębniono dane z obrazu. Zgodność kopii z odczytem potwierdzona; pełna poprawność pliku nie jest gwarantowana.':'Skopiowano zachowane dane. Źródła pozostały na miejscu. Miniatury nie są pełnymi oryginałami.',out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
   }else{
@@ -679,16 +693,16 @@ async function androidOperation(kind,start,existing=null){
 async function attachAndroidOperation(){
  try{const j=await rpc('operationSnapshot');if(j?.id&&['scan','cleanup','wipe','recoveryScan','recoveryCopy','recoveryImageScan','recoveryImageCopy'].includes(j.kind)&&!locked)await androidOperation(j.kind,null,j)}catch(e){by('msg').textContent=e.message}
 }
-function resetCleanupScan(){state=null;duplicates=[];families=[];chosen.clear();decisions.clear();copyKeepers.clear();excludedCopies.clear();excludedTrash.clear();versionQueue.clear();expandedSections.clear();trashRows=null;trashScope='';phoneGroup=null;copyGroup=null;reviewSteps.clear();copyChecked.clear();viewed.clear();by('status').textContent=''}
+function resetCleanupScan(){state=null;duplicates=[];families=[];chosen.clear();decisions.clear();copyKeepers.clear();excludedCopies.clear();excludedTrash.clear();selectedTemporary.clear();versionQueue.clear();expandedSections.clear();trashRows=null;trashScope='';phoneGroup=null;copyGroup=null;reviewSteps.clear();copyChecked.clear();viewed.clear();by('status').textContent=''}
 function categoryOf(f){const ext=base(f.path).split('.').pop().toLowerCase();for(const [n,es] of [['Zdjęcia','jpg jpeg png gif webp heic nef dng raw bmp tiff'],['Filmy','mp4 mkv mov avi webm m4v'],['Muzyka','mp3 flac wav ogg m4a aac'],['Dokumenty','pdf doc docx txt md xls xlsx ppt pptx odt csv'],['Instalatory','apk aab exe msi'],['Archiwa','zip rar 7z tar gz']])if(es.split(' ').includes(ext))return n;return 'Inne'}
 
-async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash','recovery'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
+async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore','versions','trash','recovery','temporary'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
 async function recordHistory(kind,bytes,count,status='ok'){try{const history=await readHistory();await rpc('historySet',JSON.stringify([{kind,at:Date.now(),bytes:Math.max(0,Number(bytes)||0),count:Math.max(0,Number(count)||0),status},...history].slice(0,50)))}catch(e){by('msg').textContent='Nie zapisano historii: '+e.message}}
 
 async function renderHistory(parent){
  const p=card(parent);el('h2','Historia operacji',p);let entries;try{entries=await readHistory()}catch(e){el('p','Historia niedostępna: '+e.message,p,'warn');return}if(!p.isConnected)return;
  if(!entries.length){el('p','Brak zapisanych operacji.',p);return}
- const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza',recovery:'Odzyskiwanie plików'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
+ const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji',versions:'Usuwanie starszych wersji',trash:'Opróżnianie kosza',recovery:'Odzyskiwanie plików',temporary:'Usuwanie niedokończonych pobrań'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
  for(const e of entries){const row=el('div',null,p,'disk-history-row'),left=el('div',null,row);el('b',names[e.kind],left);el('div',new Date(e.at).toLocaleString('pl-PL')+' · '+states[e.status],left);el('b',fmt(e.bytes)+' · '+e.count+(e.kind==='wipe'?' przebiegów':' plików'),row)}
  el('p','Historia lokalna · ostatnie 50 operacji. Rozmiary oznaczają zeskanowane, usunięte lub zapisane dane, nie przyrost wolnego miejsca.',p);
  button(p,'Wyczyść historię',()=>{const d=modal('Wyczyścić historię operacji?');el('p','Nie usuwa żadnych plików.',d);button(by('actions'),'Wyczyść',async()=>{await rpc('historySet','[]');by('dialog').close();render()},'danger')})

@@ -39,7 +39,7 @@ const {chromium}=require('playwright-core');
     const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
     assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
   }
-  assert.equal(await page.locator('.section-toggle').count(),3);
+  assert.equal(await page.locator('.section-toggle').count(),mobile?4:3);
   assert.equal(await page.locator('.result-total h2').textContent(),mobile?'3,4 MB':'0 B');
   assert.equal(await page.locator('.section-list:visible').count(),0);
   await page.getByRole('button',{name:'Kopie',exact:true}).click();
