@@ -674,7 +674,7 @@ async function androidOperation(kind,start,existing=null){
   while(true){
    if(!snapshot)snapshot=await rpc('operationSnapshot');
    if(snapshot?.id!==id)throw Error('Nie można odczytać stanu operacji.');
-   const p=snapshot.progress;if(p){if(kind==='scan')window.scanProgress(p);else{const total=p.total||0;if(total>0){progress.max=total;progress.value=p.done??p.written??0}else progress.removeAttribute('value');status.textContent=(p.phase||'Przetwarzanie…')+(p.found!==undefined?' · '+p.found+' plików':'')}}
+   const p=snapshot.progress;if(p){if(kind==='scan')window.scanProgress(p);else{const total=p.total||0;if(total>0){progress.max=total;progress.value=p.done??p.written??0}else progress.removeAttribute('value');status.textContent=(kind==='wipe'&&p.pass?'Przebieg '+p.pass+' · ':'')+(p.phase||'Przetwarzanie…')+(p.found!==undefined?' · '+p.found+' plików':'')}}
    if(snapshot.done)break;if(snapshot.cancelled)stop.disabled=true;snapshot=null;await new Promise(r=>setTimeout(r,450));
   }
   if(snapshot.error)throw Error(snapshot.cancelled?'Operacja zatrzymana.':snapshot.error);
@@ -694,7 +694,7 @@ async function androidOperation(kind,start,existing=null){
   }else if(kind==='recoveryCopy'||kind==='recoveryImageCopy'){
    el('h2',r.cancelled?'Odzyskiwanie zatrzymane':r.partial?'Odzyskiwanie częściowe':'Odzyskiwanie zakończone',out);el('p',r.complete+' / '+r.total+' plików · '+fmt(r.bytes),out,'op-result');el('p',r.folder,out);el('p',kind==='recoveryImageCopy'?'Wyodrębniono dane z obrazu. Zgodność kopii z odczytem potwierdzona; pełna poprawność pliku nie jest gwarantowana.':'Skopiowano zachowane dane. Źródła pozostały na miejscu. Miniatury nie są pełnymi oryginałami.',out);for(const f of r.failed||[])el('p',f.path+' — '+f.error,out,'warn');
   }else{
-   el('h2',r.error||!r.cleaned?'Nadpisywanie nieukończone':r.cancelled?'Nadpisywanie zatrzymane':'Nadpisywanie zakończone',out);if(r.error)el('p',r.error,out,'warn');el('p','Zapisano '+fmt(r.written),out,'op-result');el('p','Ukończone przebiegi: '+r.completed+' / '+r.passes,out);el('p',r.cleaned?'Plik roboczy usunięty.':'Nie udało się usunąć pliku roboczego.',out);el('p','Weryfikacja: '+(r.verify?r.verified+' przebiegów':'wyłączona'),out);
+   showWipeResult(out,r,r.passes,r.verify);
   }
   button(out,'Gotowe',async()=>{await rpc('operationAck',id);jump('Przegląd')},'primary');
  }catch(e){if(kind==='cleanup'||kind==='scan')resetCleanupScan();host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć do menu',async()=>{if(id)await rpc('operationAck',id);jump('Przegląd')},'primary')}
@@ -857,27 +857,43 @@ function showRecoveryResults(host,r){
 async function quarantineOverview(){const host=by('body');if(android){const p=card();el('h2','Kwarantanna Mylean',p);el('p','Przywróć wersje do pierwotnej lokalizacji. Odzyskiwanie surowych danych bez roota jest niedostępne.',p);try{const rows=await rpc('versionVault');if(!p.isConnected)return;if(!rows.length)el('p','Kwarantanna jest pusta.',p);for(const f of rows){const row=card(p);fileLabel(row,f);button(row,'Przywróć',()=>{const d=modal('Przywróć plik');fileLabel(d,f);el('p','Istniejące pliki nigdy nie zostaną nadpisane.',d);button(by('actions'),'Potwierdź przywrócenie',async()=>{locked=true;d.querySelectorAll('.restore-error').forEach(e=>e.remove());try{await rpc('versionRestore',f.id);await recordHistory('restore',f.size,1);state=null;versionQueue.clear();by('dialog').close()}catch(e){el('p',e.message,d,'warn restore-error');return}finally{locked=false}render()},'primary')})}}catch(e){el('p',e.message,p,'warn');if(!state)button(p,'Skanuj pamięć',()=>jump('Sprzątanie'),'primary')}return}if(!state){el('p','Wybierz folder, aby sprawdzić jego kwarantannę.',host);button(host,scanLabel(),scan,'primary');return}button(host,'Otwórz kwarantannę i przywróć pliki',()=>jump('Kwarantanna'),'primary');el('p','Odzyskiwanie głębokie nie jest jeszcze dostępne.',host)}
 let wipeEvent=null;
 window.wipeProgress=function(e){if(!wipeEvent)return;wipeEvent(e)};
+function wipePatterns(method,k,choices=[]){
+ if(method==='single')return ['random'];
+ if(method==='three')return ['zero','one','random'];
+ if(method==='seven')return ['zero','one','alt55','altaa','zero','one','random'];
+ return Array.from({length:k},(_,i)=>method==='custom'?(choices[i]||'random'):method==='alternating'?(i%2?'one':'zero'):method);
+}
 async function wipeOverview(){
  const host=by('body'),p=card();p.classList.add('wipe-form');el('h2','Nadpisywanie wolnego miejsca',p);
  const c=await rpc('wipeCapacity');if(!p.isConnected)return;el('p',c.label+' · wolne '+fmt(c.free)+' · rezerwa '+fmt(c.reserve),p);
- el('p','Nie usuwa istniejących plików. Na SSD i pamięci flash nie gwarantuje trwałego usunięcia danych.',p,'warn');
+ el('p','Nie usuwa istniejących plików. Na SSD i pamięci flash nie gwarantuje fizycznego wymazania danych. Wielokrotne zapisy dodatkowo zużywają pamięć flash.',p,'warn');
  const max=Math.floor(Math.max(0,c.free-c.reserve)/1048576);
  const l=el('label','Zakres (MiB)',p);const amount=el('input',null,p);amount.type='number';amount.min='1';amount.max=String(max);amount.value=String(Math.min(1024,max));l.htmlFor=amount.id='wipeAmount';
- const l2=el('label','Metoda',p);const method=el('select',null,p);l2.htmlFor=method.id='wipeMethod';for(const [v,n] of [['zero','Zero (0x00)'],['one','One (0xFF)'],['random','Random'],['alternating','Naprzemiennie 0 / 1'],['custom','Własna sekwencja']]){const o=el('option',n,method);o.value=v}
+ button(p,'Maksymalny zakres',()=>{amount.value=String(max);refresh()});
+ const l2=el('label','Metoda',p);const method=el('select',null,p);l2.htmlFor=method.id='wipeMethod';
+ for(const [v,n] of [['single','1 przebieg losowy (domyślny)'],['three','3 przebiegi: 00 / FF / losowy'],['seven','7 przebiegów – rozszerzony'],['zero','Zero (0x00)'],['one','One (0xFF)'],['alt55','Wzór 0x55'],['altaa','Wzór 0xAA'],['random','Losowy'],['alternating','Naprzemiennie 0 / 1'],['custom','Własna sekwencja']]){const o=el('option',n,method);o.value=v}
  const l3=el('label','Liczba przebiegów (1–35)',p);const passes=el('input',null,p);passes.type='number';passes.min='1';passes.max='35';passes.value='1';l3.htmlFor=passes.id='wipePasses';
- const seq=el('div',null,p);const choices=[];function updateCustom(){seq.replaceChildren();if(method.value!=='custom')return;for(let i=0;i<Math.min(35,Math.max(1,Number(passes.value)||1));i++){const sel=el('select',null,seq);sel.setAttribute('aria-label','Przebieg '+(i+1));for(const [v,n] of [['zero','Zero'],['one','One'],['random','Random']]){const o=el('option',n,sel);o.value=v}sel.value=choices[i]||'random';sel.onchange=()=>{choices[i]=sel.value};}}
- const check=el('label',null,p,'row');const verify=el('input',null,check);verify.type='checkbox';el('span','Weryfikuj odczytem każdy przebieg',check);
- const summary=el('p','',p);function refresh(){summary.textContent='Łączny zapis: '+fmt(Math.max(0,Number(amount.value)||0)*1048576*Math.max(0,Number(passes.value)||0));updateCustom()}amount.oninput=refresh;passes.oninput=refresh;method.onchange=refresh;refresh();
- const go=button(p,'Rozpocznij nadpisywanie',()=>{const n=Number(amount.value),k=Number(passes.value);if(!Number.isInteger(n)||n<1||n>max||!Number.isInteger(k)||k<1||k>35)throw Error('Sprawdź zakres i liczbę przebiegów.');const patterns=Array.from({length:k},(_,i)=>method.value==='custom'?(choices[i]||'random'):method.value==='alternating'?(i%2?'one':'zero'):method.value);
- const d=modal('Potwierdź nadpisywanie');el('p',c.label+' · '+fmt(n*1048576)+' × '+k+' przebiegów',d);el('p','Może utrudnić późniejsze odzyskanie usuniętych danych. Nie jest to gwarancja bezpiecznego wymazania.',d,'warn');
- button(by('actions'),'Potwierdzam',async()=>{by('dialog').close();await runWipe(n,patterns,verify.checked)},'danger')},'danger');go.disabled=max<1;
+ const seq=el('div',null,p),choices=[];const names={zero:'00',one:'FF',alt55:'55',altaa:'AA',random:'losowy'};
+ function updateCustom(){seq.replaceChildren();if(method.value!=='custom')return;for(let i=0;i<Math.min(35,Math.max(1,Number(passes.value)||1));i++){const sel=el('select',null,seq);sel.setAttribute('aria-label','Przebieg '+(i+1));for(const [v,n] of Object.entries(names)){const o=el('option',n,sel);o.value=v}sel.value=choices[i]||'random';sel.onchange=()=>{choices[i]=sel.value;updateSummary()};}}
+ const check=el('label',null,p,'row');const verify=el('input',null,check);verify.type='checkbox';verify.checked=true;el('span','Weryfikuj SHA-256 po każdym przebiegu',check);
+ const summary=el('p','',p),sequence=el('small','',p);
+ function updateSummary(){const k=Math.max(1,Math.min(35,Number(passes.value)||1)),patterns=wipePatterns(method.value,k,choices),bytes=Math.max(0,Number(amount.value)||0)*1048576*patterns.length;summary.textContent='Łączny zapis: '+fmt(bytes)+(verify.checked?' · odczyt weryfikacyjny: '+fmt(bytes):'');sequence.textContent='Sekwencja: '+patterns.map(x=>names[x]).join(' / ')}
+ function refresh(){const fixed={single:1,three:3,seven:7}[method.value];passes.disabled=!!fixed;if(fixed)passes.value=String(fixed);updateCustom();updateSummary()}
+ amount.oninput=updateSummary;passes.oninput=refresh;method.onchange=refresh;verify.onchange=updateSummary;refresh();
+ const go=button(p,'Rozpocznij nadpisywanie',()=>{const n=Number(amount.value),k=Number(passes.value);if(!Number.isInteger(n)||n<1||n>max||!Number.isInteger(k)||k<1||k>35)throw Error('Sprawdź zakres i liczbę przebiegów.');const patterns=wipePatterns(method.value,k,choices),checked=verify.checked;
+ const d=modal('Potwierdź nadpisywanie');el('p',c.label+' · '+fmt(n*1048576)+' × '+patterns.length+' przebiegów',d);el('p','Sekwencja: '+patterns.map(x=>names[x]).join(' / '),d);el('p','Weryfikacja: '+(checked?'każdy przebieg':'wyłączona'),d);el('p','Może utrudnić późniejsze odzyskanie usuniętych danych. Weryfikacja sprawdza odczyt pliku roboczego, nie fizyczne wymazanie nośnika.',d,'warn');
+ button(by('actions'),'Potwierdzam',async()=>{by('dialog').close();await runWipe(n,patterns,checked)},'danger')},'danger');go.disabled=max<1;
+}
+function showWipeResult(out,r,passes,verify){
+ el('h2',r.error||!r.cleaned?'Nadpisywanie nieukończone':r.cancelled?'Nadpisywanie zatrzymane':r.completed!==passes||(verify&&r.verified!==passes)?'Nadpisywanie nieukończone':'Nadpisywanie zakończone',out);
+ if(r.error)el('p',r.error,out,'warn');el('p','Zapisano '+fmt(r.written),out,'op-result');el('p','Odczyt weryfikacyjny: '+fmt(r.read||0),out);el('p','Ukończone przebiegi: '+r.completed+' / '+passes,out);el('p',r.cleaned?'Plik roboczy usunięty.':'Nie udało się usunąć pliku roboczego.',out);el('p','Weryfikacja SHA-256: '+(verify?r.verified+' / '+passes+' przebiegów':'wyłączona'),out);el('p','Zgodność odczytu pliku roboczego nie potwierdza fizycznego wymazania danych. Odczyt może korzystać z cache systemowego.',out,'warn');
 }
 async function runWipe(n,patterns,verify){
  if(android){await androidOperation('wipe',()=>rpc('wipeStart',String(n*1048576),patterns.join(','),String(verify)));return}
- locked=true;const host=by('body');host.replaceChildren();const p=card();el('h2','Nadpisywanie w toku',p);const progress=el('progress',null,p,'operation-progress');progress.max=n*1048576*patterns.length;progress.value=0;const status=el('p','Przygotowanie…',p);
+ locked=true;const host=by('body');host.replaceChildren();const p=card();el('h2','Nadpisywanie w toku',p);const progress=el('progress',null,p,'operation-progress');progress.max=n*1048576*patterns.length*(verify?2:1);progress.value=0;const status=el('p','Przygotowanie…',p);
  const stop=el('button','Zatrzymaj',p,'danger');stop.onclick=()=>{stop.disabled=true;rpc('wipeCancel').catch(e=>{status.textContent=e.message;stop.disabled=false})};
- wipeEvent=e=>{progress.value=e.written;status.textContent='Przebieg '+e.pass+' / '+patterns.length+' · '+e.phase+' · '+fmt(e.written)+' / '+fmt(progress.max)};
- try{const r=await rpc('wipe',String(n*1048576),patterns.join(','),String(verify));await recordHistory('wipe',r.written,r.completed,r.cancelled?'cancelled':r.error||!r.cleaned?'partial':'ok');host.replaceChildren();const out=card();el('h2',r.error||!r.cleaned?'Nadpisywanie nieukończone':r.cancelled?'Nadpisywanie zatrzymane':'Nadpisywanie zakończone',out);if(r.error)el('p',r.error,out,'warn');el('p','Zapisano '+fmt(r.written),out,'op-result');el('p','Ukończone przebiegi: '+r.completed+' / '+patterns.length,out);el('p',r.cleaned?'Plik roboczy usunięty.':'Nie udało się usunąć pliku roboczego.',out);el('p','Weryfikacja: '+(verify?r.verified+' przebiegów':'wyłączona'),out);el('p','Brak gwarancji fizycznego wymazania pamięci flash.',out,'warn');button(out,'Gotowe',()=>jump('Przegląd'),'primary')}
+ wipeEvent=e=>{progress.value=e.done??e.written;status.textContent='Przebieg '+e.pass+' / '+patterns.length+' · '+e.phase+' · '+fmt(e.done??e.written)+' / '+fmt(progress.max)};
+ try{const r=await rpc('wipe',String(n*1048576),patterns.join(','),String(verify));await recordHistory('wipe',r.written,r.completed,r.cancelled?'cancelled':r.error||!r.cleaned?'partial':'ok');host.replaceChildren();const out=card();showWipeResult(out,r,patterns.length,verify);button(out,'Gotowe',()=>jump('Przegląd'),'primary')}
  catch(e){host.replaceChildren();el('p',e.message,host,'warn');button(host,'Wróć',()=>jump('Czyszczenie dysku'))}finally{wipeEvent=null;locked=false}
 }
 

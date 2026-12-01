@@ -92,9 +92,9 @@ public final class OperationService extends Service {
             else if(j.kind.equals("recoveryScan"))j.result=recovery.scan(j.stop,p->publish(j,p));
             else if(j.kind.equals("recoveryCopy")){j.result=recovery.copy(j.args.getJSONArray(0),j.stop,p->publish(j,p));history("recovery",j.result.optLong("bytes"),j.result.optInt("complete"),j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
             else {recovery.reset();imageRecovery.reset();long bytes=Long.parseLong(j.args.getString(0));String[] patterns=j.args.getString(1).split(",");boolean verify=Boolean.parseBoolean(j.args.getString(2));wipe.cancelled.set(j.stop.get());
-                j.result=wipe.run(bytes,patterns,verify,p->{try{p.put("total",bytes*patterns.length);}catch(JSONException ignored){}publish(j,p);});
+                j.result=wipe.run(bytes,patterns,verify,p->publish(j,p));
                 if(j.result.optBoolean("cancelled"))j.stop.set(true);
-                boolean partial=!j.result.isNull("error")||!j.result.optBoolean("cleaned");j.result.put("partial",partial).put("passes",patterns.length).put("verify",verify);
+                boolean partial=!j.result.isNull("error")||!j.result.optBoolean("cleaned")||j.result.optInt("completed")!=patterns.length||(verify&&j.result.optInt("verified")!=patterns.length);j.result.put("partial",partial).put("passes",patterns.length).put("verify",verify);
                 history("wipe",j.result.optLong("written"),j.result.optInt("completed"),j.stop.get()?"cancelled":partial?"partial":"ok");
             }
         }catch(Exception ex){j.error=ex.getMessage()==null?ex.getClass().getSimpleName():ex.getMessage();android.util.Log.e("MyleanOperations",j.kind,ex);}

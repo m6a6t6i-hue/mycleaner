@@ -27,6 +27,7 @@ static class Program
                 if(File.Exists(p)||File.ReadAllText(q)!="fixture")return 2;
                 using(var stream=Native.OpenForMove(q))Native.DeleteChecked(stream);
                 if(File.Exists(q))return 3;
+                int wipeTest=WipeEngine.SelfTest(temp.FullName);if(wipeTest!=0)return wipeTest;
                 int diagnostics=DiskHealth.SelfTest();if(diagnostics!=0)return diagnostics;
                 int benchmark=BenchmarkEngine.SelfTest(temp.FullName);return benchmark==0?WindowsCleanup.SelfTest():benchmark;
             }finally{temp.Delete(true);}

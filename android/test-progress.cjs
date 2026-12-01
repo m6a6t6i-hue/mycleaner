@@ -113,3 +113,7 @@ assert.equal(context.partialDownload({path:'Download/movie.mp4.crdownload'}),tru
 assert.equal(context.partialDownload({path:'Download/notes.tmp'}),false);
 assert.equal(context.duplicateGroups([[f('tmp','Download/file.crdownload'),f('ok','Download/file.mp4')]]).length,0);
 assert.equal(context.plannedDeleteBytes([],[],[],[{size:512}]),512);
+
+assert.deepEqual(Array.from(context.wipePatterns('three',1)),['zero','one','random']);
+assert.equal(context.wipePatterns('seven',1).length,7);
+assert.deepEqual(Array.from(context.wipePatterns('custom',3,['alt55','altaa'])),['alt55','altaa','random']);
