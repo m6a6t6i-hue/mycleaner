@@ -48,3 +48,6 @@ Domyślnie plan obejmuje usuwanie zweryfikowanych identycznych kopii, rozpoznany
 
 ## 0.2.30 – Android: natywna praca w tle
 Skan, zbiorcze sprzątanie oraz nadpisywanie wykonywane przez jedną usługę foreground dataSync, niezależną od WebView i cyklu życia Activity. Jedno powiadomienie z postępem, zatrzymaniem i otwieraniem aplikacji; końcowe powiadomienie zastępuje postęp. Wynik i bieżący postęp pozostają w procesie do odczytu po ponownym otwarciu, historia zapisywana natywnie. Usługa nie uruchamia ponownie destrukcyjnych operacji po zabiciu procesu; force stop, restart telefonu i limity systemowe mogą je przerwać. Uprawnienie powiadomień Android 13+ jest opcjonalne dla działania foreground service, ale wymagane do widoczności w szufladzie. Windows bez zmian.
+
+## 0.2.31 – odzyskiwanie Windows, etap 1
+Szybki skan metadanych przez The Sleuth Kit fls/icat. Silnik instalowany osobno z oficjalnej paczki; wybór fls.exe, dysku lub obrazu RAW, offset sektora, selekcja wyników, odczyt do nowego katalogu na innym woluminie logicznym. Nie gwarantuje integralności i nie rozpoznaje jeszcze fizycznej tożsamości dysków. Brak automatycznej eskalacji administratora, głębokiego skanu i analizy Androida. Test parsera w self-test. QPhotoRec/PhotoRec planowany osobno.

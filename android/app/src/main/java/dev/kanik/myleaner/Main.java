@@ -40,7 +40,7 @@ public final class Main extends Activity {
             try{
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
                 if("operationSnapshot".equals(op)){reply(n,OperationService.snapshot(),null);return;}
-                if("operationAck".equals(op)){OperationService.ack(this,a.getString(0));reply(n,true,null);return;}
+                if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
                 if("scan".equals(op)){runOnUiThread(()->requestScan(n));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
