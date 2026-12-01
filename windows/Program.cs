@@ -255,7 +255,10 @@ class Window:Form
               try{
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
                 object? result;
-                if(op=="languageGet")result=LocaleText.Language();
+                if(op=="riskGet")result=args.Length==1&&args[0]=="data-loss-v1"&&Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1");
+                else if(op=="riskAccept"){if(args.Length!=1||args[0]!="data-loss-v1")throw new IOException("Nieprawidłowa wersja ostrzeżenia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("AcceptedRisk","data-loss-v1");result=true;}
+                else if(op!="languageGet"&&op!="languageSet"&&op!="themeGet"&&op!="themeSet"&&!Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1"))throw new IOException("Najpierw zaakceptuj ostrzeżenie o ryzyku utraty danych.");
+                else if(op=="languageGet")result=LocaleText.Language();
                 else if(op=="languageSet"){LocaleText.Set(args[0]);result=true;}
                 else if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}

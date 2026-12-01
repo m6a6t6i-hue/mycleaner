@@ -23,6 +23,8 @@ public final class Main extends Activity {
     private boolean darkSystem(){return (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)==android.content.res.Configuration.UI_MODE_NIGHT_YES;}
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
 
+    private static final String RISK_REVISION="data-loss-v1";
+    private boolean riskAccepted(){return RISK_REVISION.equals(getPreferences(0).getString("acceptedRisk",""));}
     private int pending=-1, viewing=-1;
     private String pendingKind="scan";
     private int imageRequest=-1;
@@ -36,6 +38,9 @@ public final class Main extends Activity {
         });
         web.addJavascriptInterface(new Bridge(),"MyleanerAndroid");
         web.loadUrl("file:///android_asset/index.html");
+        if(riskAccepted())requestNotifications();
+    }
+    private void requestNotifications(){
         if(Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED&&!getPreferences(0).getBoolean("askedNotifications",false)){getPreferences(0).edit().putBoolean("askedNotifications",true).apply();requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},93);}
     }
     class Bridge {
@@ -44,6 +49,9 @@ public final class Main extends Activity {
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
                 if("languageGet".equals(op)){reply(n,LocaleText.language(Main.this),null);return;}
                 if("languageSet".equals(op)){String lang=a.getString(0);if(!LocaleText.set(Main.this,lang)){reply(n,null,"Nieprawidłowy język.");return;}reply(n,true,null);return;}
+                if("riskGet".equals(op)){reply(n,riskAccepted()&&RISK_REVISION.equals(a.optString(0)),null);return;}
+                if("riskAccept".equals(op)){if(!RISK_REVISION.equals(a.optString(0))){reply(n,null,"Nieprawidłowa wersja ostrzeżenia.");return;}if(!getPreferences(0).edit().putString("acceptedRisk",RISK_REVISION).commit()){reply(n,null,"Nie można zapisać akceptacji. Spróbuj ponownie.");return;}reply(n,true,null);runOnUiThread(()->requestNotifications());return;}
+                if(!riskAccepted()&&!Arrays.asList("themeGet","themeSet","operationCancel","cleanupCancel","wipeCancel").contains(op)){reply(n,null,"Najpierw zaakceptuj ostrzeżenie o ryzyku utraty danych.");return;}
                 if("operationSnapshot".equals(op)){reply(n,OperationService.snapshot(),null);return;}
                 if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}

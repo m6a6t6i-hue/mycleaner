@@ -175,6 +175,9 @@ with tempfile.TemporaryDirectory() as folder:
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
+find("UWAGA — RYZYKO TRWAŁEJ UTRATY DANYCH",exact=True)
+find("Przeczytałem ostrzeżenie i rozumiem ryzyko.",tap=True,exact=True,scroll=True)
+find("Akceptuję i kontynuuję",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True)
 find("Rozpocznij skanowanie",tap=True,exact=True)
 for attempt in range(15):
