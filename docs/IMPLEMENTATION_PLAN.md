@@ -39,3 +39,6 @@ Gałąź feature/android-cleanup: jawne potwierdzenie listy, ponowna walidacja n
 
 ## 0.2.26 — stan dysku i historia
 Wspólna mapa zajętości pozwala przechodzić przez podkatalogi i przeglądać pliki, pokazując sumy rekurencyjne wyłącznie w zakresie skanu. Historia lokalna przechowuje do 50 zagregowanych wyników analizy, usuwania kopii Android i nadpisywania, bez nazw plików. Historia nie jest dziennikiem audytowym i może być wyczyszczona. SMART i benchmark pozostają do wdrożenia.
+
+## 0.2.27 — integracja kwarantanny Android
+Przeniesienie wyłącznie jawnie wybranych wersji; zachowuje 0 B zysku, blokuje jednoczesne usunięcie pliku lub jego zachowywanej wersji przez plan kopii. Natywna walidacja ścieżek, katalogów projektów, SHA-256, token jednorazowy i przywracanie bez nadpisywania. Przy błędzie przywrócenia źródło pozostaje w kwarantannie; może pozostać częściowy plik docelowy. Historia zawiera przeniesienia i przywrócenia. Testy emulatora i UI przed publikacją.

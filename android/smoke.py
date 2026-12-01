@@ -132,6 +132,8 @@ with tempfile.TemporaryDirectory() as folder:
     note=Path(folder)/"qa-note.txt"
     note.write_text("Tekst kontrolny ABC",encoding="utf8")
     seed(note,"Documents","qa-note.txt")
+    old=Path(folder)/"qa-story-v1.txt";old.write_text("Old version unique text",encoding="utf8");seed(old,"Documents","qa-story-v1.txt")
+    latest=Path(folder)/"qa-story-v2.txt";latest.write_text("New version unique text",encoding="utf8");seed(latest,"Documents","qa-story-v2.txt")
 adb("shell","input","keyevent","KEYCODE_WAKEUP")
 adb("shell","wm","dismiss-keyguard")
 adb("shell","am","start","-W","-n",PKG+"/.Main")
@@ -191,3 +193,34 @@ import hashlib
 expected=hashlib.sha256(b"duplicate fixture"*65536).hexdigest()
 assert adb("shell","sha256sum",survivors[0]).split()[0]==expected
 print("Cleanup removed one fixture, and the retained file matches the original hash.")
+
+# Version quarantine and non-overwriting restore, against emulator fixtures only.
+find("Wróć do wyników",tap=True,scroll=True)
+find("Wersje",tap=True,exact=True,scroll=True)
+# Sticky footer can cover the version detail button. Scroll it above the footer.
+scroll_results()
+find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
+find("Do kwarantanny",tap=True,exact=True,scroll=True)
+find("Dodaj do planu",tap=True,scroll=True)
+find("Wróć do sprzątania",tap=True,scroll=True)
+find("Wykonaj sprzątanie",tap=True,scroll=True)
+find("Potwierdzam sprzątanie",tap=True,scroll=True)
+find("W kwarantannie: 1 / 1",scroll=True)
+oldpath="/data/media/0/Documents/QA/qa-story-v1.txt"
+newpath="/data/media/0/Documents/QA/qa-story-v2.txt"
+assert adb("shell","cat",newpath).strip()=="New version unique text"
+try:
+    adb("shell","ls",oldpath)
+except subprocess.CalledProcessError:
+    pass
+else:
+    raise AssertionError("Version was not moved")
+find("Gotowe",tap=True,exact=True)
+find("Odzyskiwanie plików",tap=True)
+find("qa-story-v1.txt",scroll=True)
+find("Przywróć",tap=True,exact=True,scroll=True)
+find("Potwierdź przywrócenie",tap=True,scroll=True)
+find("Kwarantanna jest pusta.")
+assert adb("shell","cat",oldpath).strip()=="Old version unique text"
+assert adb("shell","cat",newpath).strip()=="New version unique text"
+print("Version quarantine and restore preserve both unique contents.")

@@ -196,7 +196,7 @@ async function scan(){
  const exact=[];for(const f of bucket){let found=false;try{for(const g of exact){if(await rpc('equal',f.id,g[0].id)){g.push(f);found=true;break}}if(!found)exact.push([f]);}catch{state.skipped++}}
  for(const g of exact.filter(g=>g.length>1)){duplicates.push(g);for(const f of g){const k=g.find(x=>numbered(f,x));if(k)chosen.set(f.id,k.id)}}
  }
- duplicates=duplicateGroups(duplicates);copyKeepers.clear();excludedCopies.clear();expandedSections.clear();trashRows=null;trashScope='';families=versionFamilies(s.files,duplicates);await recordHistory('scan',s.files.reduce((n,f)=>n+f.size,0),s.files.length,s.skipped?'partial':'ok');
+ duplicates=duplicateGroups(duplicates);copyKeepers.clear();excludedCopies.clear();versionQueue.clear();expandedSections.clear();trashRows=null;trashScope='';families=versionFamilies(s.files,duplicates);await recordHistory('scan',s.files.reduce((n,f)=>n+f.size,0),s.files.length,s.skipped?'partial':'ok');
  }finally{clearInterval(scanTimer);locked=false;render()}
 }
 function nav(){const back=by('homeBack');back.hidden=tab==='Przegląd';back.replaceChildren(icon('back'));back.onclick=()=>window.goBack();}
@@ -384,14 +384,18 @@ function simpleVersionDetail(g,host){
  const key=g[0].id,preferred=decisions.has(key)?decisions.get(key):numericKeeper(g);
  el('h2',familyTitle(g),host);
  const summary=card(host);el('b',preferred?'Wybrana wersja do zachowania':'Zachowaj wszystkie',summary);if(preferred){fileLabel(summary,preferred);if(preferred.apk)el('small','Wersja '+shortVersion(preferred)+' · '+preferred.apk.id,summary)}
- el('p','Pozostałe wersje możesz przejrzeć poniżej.',summary);
+ el('p',android?'Wybierz wersje do odwracalnej kwarantanny. Przeniesienie nie zwalnia miejsca.':'Pozostałe wersje możesz przejrzeć poniżej.',summary);
  const controls=el('div',null,host,'buttons');const sort=el('select',null,controls);sort.setAttribute('aria-label','Sortowanie');for(const [v,n] of [['version','Najwyższa wersja'],['date','Najnowsza data'],['size','Największy rozmiar'],['name','Nazwa']]){const o=el('option',n,sort);o.value=v}
  const selected=new Set();const cmp=button(controls,'Porównaj wybrane (0/2)',()=>{const f=g.filter(x=>selected.has(x.id));if(f.length===2)return compare(f[0],f[1])});cmp.disabled=true;
- button(controls,'Zachowaj wszystkie',()=>{decisions.set(key,null);getReview(g).finished=true;render()});
+ button(controls,'Zachowaj wszystkie',()=>{decisions.set(key,null);for(const f of g)versionQueue.delete(f.id);getReview(g).finished=true;render()});
  const listing=el('div',null,host,'detail-files');
  function draw(){listing.replaceChildren();const order=[...g].sort((a,b)=>sort.value==='size'?b.size-a.size:sort.value==='date'?b.time-a.time:sort.value==='name'?base(a.path).localeCompare(base(b.path),'pl',{numeric:true}):compareRelease(b,a)||b.time-a.time);
  for(const f of order){const p=card(listing);const row=el('div',null,p,'row');const c=el('input',null,row);c.type='checkbox';c.checked=selected.has(f.id);c.setAttribute('aria-label','Porównaj '+base(f.path));c.onchange=()=>{if(c.checked){if(selected.size>=2){c.checked=false;return}selected.add(f.id)}else selected.delete(f.id);cmp.textContent='Porównaj wybrane ('+selected.size+'/2)';cmp.disabled=selected.size!==2};fileLabel(row,f);
- const actions=el('div',null,p,'buttons');viewer(actions,f);if(preferred?.id===f.id)el('b','Zachowaj',actions,'pair-label');else button(actions,'Wskaż do zachowania',()=>{decisions.set(key,f);getReview(g).finished=true;render()});
+ const actions=el('div',null,p,'buttons');viewer(actions,f);if(preferred?.id===f.id)el('b','Zachowaj',actions,'pair-label');else button(actions,'Wskaż do zachowania',()=>{decisions.set(key,f);for(const item of g)versionQueue.delete(item.id);getReview(g).finished=true;render()});
+ if(android&&canQueueVersion(f,preferred)){
+  if(versionQueue.has(f.id)){el('small','W planie kwarantanny',actions);button(actions,'Nie przenoś',()=>{versionQueue.delete(f.id);render()})}
+  else button(actions,'Do kwarantanny',()=>{const d=modal('Wybierz wersję do kwarantanny');el('p','Pliki mogą zawierać różne dane. Przeniesienie jest odwracalne i nie zwalnia miejsca.',d);el('small','Przenieś',d);fileLabel(d,f);el('small','Zachowaj',d);fileLabel(d,preferred);button(by('actions'),'Dodaj do planu',async()=>{locked=true;try{const token=await rpc('versionReview',f.id,preferred.id);versionQueue.set(f.id,{f,k:preferred,token});by('dialog').close()}catch(e){el('p',e.message,d,'warn');return}finally{locked=false}render()},'primary')})
+ }
  if(!android&&preferred&&preferred.id!==f.id&&f.versionEligible&&preferred.versionEligible)button(actions,'Sprawdź przed kwarantanną',()=>compare(f,preferred,true));
  }}
  sort.onchange=draw;draw();button(host,'Wróć do sprzątania',()=>jump('Sprzątanie'),'primary');
@@ -465,11 +469,13 @@ function numericKeeper(g){return numericRecommendation(g).keeper}
 function productKey(g){const f=g[0],v=identity(f);return f.apk?'apk:'+f.apk.id:v.pack?v.product:g}
 function familyTitle(g){const v=identity(g.find(f=>version(f.path))||g[0]);return v.pack?v.title:v.title+'.'+v.ext}
 function variantName(g){const v=identity(g.find(f=>identity(f).marked)||g[0]);return [({apk:'Android · APK',aab:'Android · AAB',exe:'Windows · EXE',msi:'Windows · MSI'}[v.ext]||v.ext.toUpperCase()),v.flavor].filter(Boolean).join(' · ')}
-const expandedSections=new Set(), excludedCopies=new Set();
+const expandedSections=new Set(), excludedCopies=new Set(), versionQueue=new Map();
 let cleanupListener=null;
 window.cleanupProgress=e=>{if(cleanupListener)cleanupListener(e)};
 function safeAndroidPath(f){return /^\/storage\/emulated\/0\/(Download|Documents|DCIM|Pictures|Movies|Music|Podcasts|Audiobooks|Recordings)\//.test(f.path)&&!protectedFile(f)&&f.size>0}
-function androidCopyPlan(estimate){const out=[];for(const g of duplicates){const k=estimate.copyChoices.get(g).keeper;if(!safeAndroidPath(k))continue;for(const f of g)if(estimate.copyItems.has(f.id)&&safeAndroidPath(f)&&!excludedCopies.has(f.id))out.push({f,k})}return out}
+function canQueueVersion(f,k){return !!k&&safeAndroidPath(f)&&safeAndroidPath(k)&&f.id!==k.id&&['doc','docx','odt','rtf','pdf','txt','md','xls','xlsx','ods','csv','ppt','pptx','odp','zip','7z','apk','aab','exe','msi'].includes(namedFile(f.path).ext)&&namedFile(f.path).ext===namedFile(k.path).ext}
+function validVersionQueue(){const out=[];for(const p of versionQueue.values()){const g=families.find(g=>g.some(f=>f.id===p.f.id)&&g.some(f=>f.id===p.k.id));if(!g)continue;const keep=decisions.has(g[0].id)?decisions.get(g[0].id):numericKeeper(g);if(keep?.id===p.k.id&&canQueueVersion(p.f,p.k)&&!versionQueue.has(p.k.id))out.push(p)}return out}
+function androidCopyPlan(estimate){const out=[],blocked=new Set(validVersionQueue().flatMap(p=>[p.f.id,p.k.id]));for(const g of duplicates){const k=estimate.copyChoices.get(g).keeper;if(!safeAndroidPath(k)||blocked.has(k.id))continue;for(const f of g)if(estimate.copyItems.has(f.id)&&safeAndroidPath(f)&&!excludedCopies.has(f.id)&&!blocked.has(f.id))out.push({f,k})}return out}
 
 let trashRows=null,trashScope='',trashLoading=false;
 function trashPath(f){return /(?:^|\/)Android\/\.Trash\//i.test(f.path.replace(/\\/g,'/'))}
@@ -507,9 +513,9 @@ function cleanupOverview(){
  const host=by('body');if(!state){const p=card();p.classList.add('start-panel');p.append(icon('brush'));el('h2','Znajdź zbędne pliki',p);el('p','Sprawdzimy wersje i identyczne kopie. Skanowanie niczego nie usuwa.',p);button(p,android?'Rozpocznij skanowanie':'Wybierz folder do analizy',scan,'primary');return}
  const top=el('div',null,host,'section-top');el('h2','Wyniki skanowania',top);button(top,'Skanuj ponownie',scan);
  const selected=state.files.filter(f=>chosen.has(f.id));const sum=selected.reduce((a,f)=>a+f.size,0);
- const estimate=cleanupEstimates(families,duplicates,trashRows);const actual=android?androidCopyPlan(estimate):[];const actualIds=new Set(actual.map(p=>p.f.id));const actualBytes=actual.reduce((n,p)=>n+p.f.size,0);
+ const estimate=cleanupEstimates(families,duplicates,trashRows);const actual=android?androidCopyPlan(estimate):[];const actualIds=new Set(actual.map(p=>p.f.id));const actualBytes=actual.reduce((n,p)=>n+p.f.size,0);const versions=android?validVersionQueue():[];
  const total=card();total.classList.add('result-total');el('small','Potencjalny zysk',total);el('h2',fmt(estimate.copies+estimate.versions+estimate.trash),total);
- el('p',android?'Wybrane identyczne kopie: '+actual.length+' · '+fmt(actualBytes)+'. Wersje i kosz pozostają na etapie rekomendacji.':'Oszacowanie, nie ilość miejsca już zwolnionego.',total);
+ el('p',android?'Do usunięcia: '+actual.length+' kopii · '+fmt(actualBytes)+'. Do kwarantanny: '+versions.length+' wersji · '+fmt(versions.reduce((n,p)=>n+p.f.size,0))+'. Kosz: tylko analiza.':'Oszacowanie, nie ilość miejsca już zwolnionego.',total);
  const owner=new Map(),nested=new Map(),standalone=[];
  for(const family of families)for(const f of family)owner.set(f,family);
  for(const copies of [...duplicates].sort((a,b)=>b[0].size-a[0].size)){
@@ -547,6 +553,7 @@ function cleanupOverview(){
  const k=el('div',null,part,'keepbox');el('strong',keep?'Zachowaj tę wersję':'Zachowaj wszystkie',k);if(keep){fileMeta(k,keep);if(keep.apk)el('small','Wersja '+shortVersion(keep)+' · '+keep.apk.id,k)}
  el('small',decisions.has(g[0].id)?'Twój wybór.':r.reason,part);
  const saving=g.filter(f=>estimate.versionItems.has(f.id)).reduce((n,f)=>n+f.size,0);el('p',keep?'Starsze lub pozostałe wersje · '+fmt(saving):'Brak rekomendacji usunięcia.',part);
+ if(android){const queued=versions.filter(v=>g.some(f=>f.id===v.f.id));el('p',queued.length?'Do kwarantanny: '+queued.length+' · 0 B zwolnione':'Przejrzyj wersje, aby wybrać pliki do kwarantanny.',part,'action-note')}
  const copies=nested.get(g)||[];
  if(copies.length){const details=el('details',null,part);el('summary','Identyczne kopie · '+fmt(copyBytes(copies)),details);
  details.ontoggle=()=>{if(details.open&&!details.dataset.ready){for(const c of copies)drawCopies(details,c);details.dataset.ready='1'}}}
@@ -563,34 +570,39 @@ function cleanupOverview(){
  if(trashRows===null&&!trashLoading)loadTrash();
  if(!families.length&&!duplicates.length)el('p','Nie wykryto grup wersji ani identycznych kopii.',host);
  if(state.files.length>=2)button(host,'Porównaj dowolne dwa pliki',()=>phonePicker(null,a=>phonePicker(a,b=>a.id!==b.id?compare(a,b):undefined)),'secondary-action');
- const foot=el('div',null,host,'sticky-actions');el('span',android?'Wybrane: '+fmt(actualBytes):'Potencjalnie: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',android?()=>confirmAndroidCleanup(actual):plan,'primary');go.disabled=android?!actual.length:!selected.length;
+ const foot=el('div',null,host,'sticky-actions');el('span',android?'Do usunięcia: '+fmt(actualBytes)+(versions.length?' · Kwarantanna: '+versions.length:''):'Potencjalnie: '+fmt(sum),foot);const go=button(foot,'Wykonaj sprzątanie',android?()=>confirmAndroidCleanup(actual,versions):plan,'primary');go.disabled=android?!actual.length&&!versions.length:!selected.length;
 }
-function confirmAndroidCleanup(plan){
- if(!plan.length)return;const d=modal('Potwierdź sprzątanie');const bytes=plan.reduce((n,p)=>n+p.f.size,0);
- el('h2','Usuń '+plan.length+' identycznych kopii · '+fmt(bytes),d);
- el('p','Usunięcie jest trwałe. Mylean przed każdym usunięciem ponownie sprawdzi oba pliki i zachowa wskazaną kopię. Zmienione pliki zostaną pominięte.',d,'warn');
+function confirmAndroidCleanup(plan,versions=[]){
+ if(!plan.length&&!versions.length)return;const d=modal('Potwierdź sprzątanie');const bytes=plan.reduce((n,p)=>n+p.f.size,0);
+ if(plan.length){el('h2','Usuń '+plan.length+' identycznych kopii · '+fmt(bytes),d);el('p','Usunięcie kopii jest trwałe. Mylean ponownie sprawdzi oba pliki.',d,'warn')}
+ if(versions.length){el('h2','Przenieś '+versions.length+' wersji do kwarantanny',d);el('p','Możesz je przywrócić. Przeniesienie nie zwalnia miejsca.',d)}
  const list=el('div',null,d);for(const {f,k} of plan){const p=card(list);el('small','Usuń',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
- button(by('actions'),'Usuń wybrane kopie',async()=>{by('dialog').close();await runAndroidCleanup(plan)},'danger');
+ for(const {f,k} of versions){const p=card(list);el('small','Do kwarantanny',p);fileLabel(p,f);el('small','Zachowaj',p);fileLabel(p,k)}
+ button(by('actions'),versions.length?'Potwierdzam sprzątanie':'Usuń wybrane kopie',async()=>{by('dialog').close();await runAndroidCleanup(plan,versions)},'danger');
 }
-async function runAndroidCleanup(plan){
- locked=true;const host=by('body');host.replaceChildren();const p=card();el('h2','Sprzątanie',p);const bar=el('progress',null,p,'operation-progress');bar.max=plan.length;bar.value=0;const status=el('p','Weryfikacja plików…',p);
- const stop=el('button','Zatrzymaj',p,'danger');stop.onclick=()=>{stop.disabled=true;rpc('cleanupCancel').catch(e=>{status.textContent=e.message;stop.disabled=false})};
- cleanupListener=e=>{bar.value=e.done;status.textContent=e.done+' / '+e.total+' · '+e.path+' · '+fmt(e.bytes)};
- try{const r=await rpc('cleanupCopies',JSON.stringify(plan.map(({f,k})=>[f.id,k.id])));await recordHistory('copies',r.bytes,r.removed.length,r.cancelled?'cancelled':r.failed.length?'partial':'ok');const removed=new Set(r.removed.map(String));state.files=state.files.filter(f=>!removed.has(String(f.id)));duplicates=duplicates.map(g=>g.filter(f=>!removed.has(String(f.id)))).filter(g=>g.length>1);families=versionFamilies(state.files,duplicates);decisions.clear();copyKeepers.clear();excludedCopies.clear();trashRows=null;
- host.replaceChildren();const out=card();el('h2',r.cancelled?'Sprzątanie zatrzymane':r.failed.length?'Sprzątanie częściowe':'Sprzątanie zakończone',out);
- el('p',fmt(r.bytes)+' usuniętych danych',out,'op-result');el('p','Usunięte pliki: '+r.removed.length+' / '+r.total,out);el('p','Pominięte lub nieprzetworzone: '+(r.total-r.removed.length),out);for(const f of r.failed)el('p',f.path+' — '+f.error,out,'warn');
+async function runAndroidCleanup(plan,versions=[]){
+ locked=true;const host=by('body');host.replaceChildren();const p=card();el('h2','Sprzątanie',p);const bar=el('progress',null,p,'operation-progress');bar.max=plan.length+versions.length;bar.value=0;const status=el('p','Weryfikacja plików…',p);
+ let cancelled=false;const stop=el('button','Zatrzymaj',p,'danger');stop.onclick=()=>{cancelled=true;stop.disabled=true;rpc('cleanupCancel').catch(e=>{status.textContent=e.message})};
+ cleanupListener=e=>{bar.value=e.done;status.textContent=e.done+' / '+(plan.length+versions.length)+' · '+e.path+' · '+fmt(e.bytes)};
+ try{const r=plan.length?await rpc('cleanupCopies',JSON.stringify(plan.map(({f,k})=>[f.id,k.id]))):{removed:[],failed:[],bytes:0,cancelled:false,total:0,processed:0};
+ if(plan.length)await recordHistory('copies',r.bytes,r.removed.length,r.cancelled?'cancelled':r.failed.length?'partial':'ok');
+ const moved=[];for(const v of versions){if(cancelled||r.cancelled)break;status.textContent='Kwarantanna · '+base(v.f.path);try{await rpc('versionMove',v.f.id,v.k.id,v.token);moved.push(v.f.id)}catch(e){r.failed.push({path:v.f.path,error:e.message})}bar.value++}
+ if(versions.length)await recordHistory('quarantine',0,moved.length,cancelled||r.cancelled?'cancelled':moved.length<versions.length?'partial':'ok');
+ const removed=new Set([...r.removed,...moved].map(String));state.files=state.files.filter(f=>!removed.has(String(f.id)));duplicates=duplicates.map(g=>g.filter(f=>!removed.has(String(f.id)))).filter(g=>g.length>1);families=versionFamilies(state.files,duplicates);decisions.clear();copyKeepers.clear();excludedCopies.clear();versionQueue.clear();trashRows=null;
+ host.replaceChildren();const out=card();el('h2',r.cancelled||cancelled?'Sprzątanie zatrzymane':r.failed.length?'Sprzątanie częściowe':'Sprzątanie zakończone',out);
+ el('p',fmt(r.bytes)+' usuniętych danych',out,'op-result');el('p','Usunięte pliki: '+r.removed.length+' / '+r.total,out);if(versions.length)el('p','W kwarantannie: '+moved.length+' / '+versions.length+' wersji · 0 B zwolnione przez przeniesienie',out);el('p','Pominięte lub nieprzetworzone: '+(r.total+versions.length-r.removed.length-moved.length),out);for(const f of r.failed)el('p',f.path+' — '+f.error,out,'warn');
  button(out,'Gotowe',()=>jump('Przegląd'),'primary');button(out,'Wróć do wyników',()=>jump('Sprzątanie'));
- }catch(e){host.replaceChildren();el('p',e.message,host,'warn');state=null;button(host,'Skanuj ponownie',()=>jump('Sprzątanie'),'primary')}finally{locked=false;cleanupListener=null}
+ }catch(e){host.replaceChildren();el('p',e.message,host,'warn');state=null;versionQueue.clear();button(host,'Skanuj ponownie',()=>jump('Sprzątanie'),'primary')}finally{locked=false;cleanupListener=null}
 }
 function categoryOf(f){const ext=base(f.path).split('.').pop().toLowerCase();for(const [n,es] of [['Zdjęcia','jpg jpeg png gif webp heic nef dng raw bmp tiff'],['Filmy','mp4 mkv mov avi webm m4v'],['Muzyka','mp3 flac wav ogg m4a aac'],['Dokumenty','pdf doc docx txt md xls xlsx ppt pptx odt csv'],['Instalatory','apk aab exe msi'],['Archiwa','zip rar 7z tar gz']])if(es.split(' ').includes(ext))return n;return 'Inne'}
 
-async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
+async function readHistory(){const a=JSON.parse(await rpc('historyGet')||'[]');return Array.isArray(a)?a.filter(x=>x&&['scan','copies','wipe','quarantine','restore'].includes(x.kind)&&Number.isFinite(x.at)&&Number.isFinite(x.bytes)&&x.bytes>=0&&Number.isFinite(x.count)&&x.count>=0&&['ok','partial','cancelled'].includes(x.status)).slice(0,50):[]}
 async function recordHistory(kind,bytes,count,status='ok'){try{const history=await readHistory();await rpc('historySet',JSON.stringify([{kind,at:Date.now(),bytes:Math.max(0,Number(bytes)||0),count:Math.max(0,Number(count)||0),status},...history].slice(0,50)))}catch(e){by('msg').textContent='Nie zapisano historii: '+e.message}}
 
 async function renderHistory(parent){
  const p=card(parent);el('h2','Historia operacji',p);let entries;try{entries=await readHistory()}catch(e){el('p','Historia niedostępna: '+e.message,p,'warn');return}if(!p.isConnected)return;
  if(!entries.length){el('p','Brak zapisanych operacji.',p);return}
- const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
+ const names={scan:'Analiza zawartości',copies:'Usuwanie identycznych kopii',wipe:'Nadpisywanie wolnego miejsca',quarantine:'Kwarantanna wersji',restore:'Przywrócenie wersji'},states={ok:'Zakończono',partial:'Częściowo / z błędem',cancelled:'Zatrzymano'};
  for(const e of entries){const row=el('div',null,p,'disk-history-row'),left=el('div',null,row);el('b',names[e.kind],left);el('div',new Date(e.at).toLocaleString('pl-PL')+' · '+states[e.status],left);el('b',fmt(e.bytes)+' · '+e.count+(e.kind==='wipe'?' przebiegów':' plików'),row)}
  el('p','Historia lokalna · ostatnie 50 operacji. Rozmiary oznaczają zeskanowane, usunięte lub zapisane dane, nie przyrost wolnego miejsca.',p);
  button(p,'Wyczyść historię',()=>{const d=modal('Wyczyścić historię operacji?');el('p','Nie usuwa żadnych plików.',d);button(by('actions'),'Wyczyść',async()=>{await rpc('historySet','[]');by('dialog').close();render()},'danger')})
@@ -632,7 +644,7 @@ async function diskOverview(){
  const files=card();el('h2','Największe pliki',files);for(const f of [...state.files].sort((a,b)=>b.size-a.size).slice(0,50)){const row=el('div',null,files,'row');fileMeta(row,f);viewer(row,f)}
  const health=card();el('h2','Parametry fizyczne',health);el('p','SMART, temperatura i zużycie: brak potwierdzonych danych z nośnika.',health);renderHistory(host)
 }
-async function recoveryOverview(){const host=by('body');if(android){el('p','Odzyskiwanie surowych danych pamięci Android bez roota jest niedostępne. Ta wersja nie ma jeszcze własnego kosza.',host);return}if(!state){el('p','Wybierz folder, aby sprawdzić jego kwarantannę.',host);button(host,scanLabel(),scan,'primary');return}button(host,'Otwórz kwarantannę i przywróć pliki',()=>jump('Kwarantanna'),'primary');el('p','Odzyskiwanie głębokie nie jest jeszcze dostępne.',host)}
+async function recoveryOverview(){const host=by('body');if(android){const p=card();el('h2','Kwarantanna Mylean',p);el('p','Przywróć wersje do pierwotnej lokalizacji. Odzyskiwanie surowych danych bez roota jest niedostępne.',p);try{const rows=await rpc('versionVault');if(!p.isConnected)return;if(!rows.length)el('p','Kwarantanna jest pusta.',p);for(const f of rows){const row=card(p);fileLabel(row,f);button(row,'Przywróć',()=>{const d=modal('Przywróć plik');fileLabel(d,f);el('p','Istniejące pliki nigdy nie zostaną nadpisane.',d);button(by('actions'),'Potwierdź przywrócenie',async()=>{locked=true;try{await rpc('versionRestore',f.id);await recordHistory('restore',f.size,1);state=null;versionQueue.clear();by('dialog').close()}catch(e){el('p',e.message,d,'warn');return}finally{locked=false}render()},'primary')})}}catch(e){el('p',e.message,p,'warn');if(!state)button(p,'Skanuj pamięć',()=>jump('Sprzątanie'),'primary')}return}if(!state){el('p','Wybierz folder, aby sprawdzić jego kwarantannę.',host);button(host,scanLabel(),scan,'primary');return}button(host,'Otwórz kwarantannę i przywróć pliki',()=>jump('Kwarantanna'),'primary');el('p','Odzyskiwanie głębokie nie jest jeszcze dostępne.',host)}
 let wipeEvent=null;
 window.wipeProgress=function(e){if(!wipeEvent)return;wipeEvent(e)};
 async function wipeOverview(){
