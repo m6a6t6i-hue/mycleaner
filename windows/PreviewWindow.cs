@@ -13,7 +13,7 @@ sealed class PreviewWindow : Form
     const string Origin="https://preview.invalid/";
     readonly Panel body=new(){Dock=DockStyle.Fill};
     readonly FlowLayoutPanel bar=new(){Dock=DockStyle.Bottom,Height=48};
-    readonly Button accept=new(){Text="Obejrzano",Enabled=false,AutoSize=true};
+    readonly Button accept=new(){Text=LocaleText.T("Obejrzano"),Enabled=false,AutoSize=true};
     readonly Label status=new(){AutoSize=true,Padding=new Padding(4,8,0,0)};
     readonly List<Stream> active=new();
     protected override void OnFormClosed(FormClosedEventArgs args){base.OnFormClosed(args);foreach(var s in active)s.Dispose();active.Clear();}
@@ -25,7 +25,7 @@ sealed class PreviewWindow : Form
         this.path=path;Text=Path.GetFileName(path);Width=960;Height=740;StartPosition=FormStartPosition.CenterParent;
         Controls.Add(body);Controls.Add(bar);bar.Controls.Add(accept);
         accept.Click+=(_,_)=>{DialogResult=DialogResult.OK;Close();};
-        var close=new Button{Text="Zamknij",AutoSize=true};bar.Controls.Add(close);close.Click+=(_,_)=>Close();bar.Controls.Add(status);
+        var close=new Button{Text=LocaleText.T("Zamknij"),AutoSize=true};bar.Controls.Add(close);close.Click+=(_,_)=>Close();bar.Controls.Add(status);
         Shown+=async (_,_)=>{try{await LoadFile();}catch(Exception ex){Failed(ex.Message);}};
     }
     public static bool CheckImage(Form owner){
@@ -37,7 +37,7 @@ sealed class PreviewWindow : Form
             timer.Start();return viewer.ShowDialog(owner)==DialogResult.OK;
         }finally{File.Delete(file);}
     }
-    void Failed(string message){if(IsDisposed)return;accept.Enabled=false;status.Text=message;}
+    void Failed(string message){if(IsDisposed)return;accept.Enabled=false;status.Text=LocaleText.T(message);}
     async Task LoadFile()
     {
         var ext=Path.GetExtension(path).ToLowerInvariant();
@@ -60,7 +60,7 @@ sealed class PreviewWindow : Form
             if(new FileInfo(path).Length>8*1024*1024)throw new IOException("Limit podglądu tekstu: 8 MiB.");
             return File.ReadAllText(path,new UTF8Encoding(false,true));
         });
-        if(IsDisposed)return;body.Controls.Add(new RichTextBox{ReadOnly=true,DetectUrls=false,Dock=DockStyle.Fill,Text=content});status.Text=ext==".docx"?"Tekst główny DOCX":ext is ".zip" or ".apk"?"Lista wpisów":"Tekst";accept.Enabled=true;
+        if(IsDisposed)return;body.Controls.Add(new RichTextBox{ReadOnly=true,DetectUrls=false,Dock=DockStyle.Fill,Text=content});status.Text=LocaleText.T(ext==".docx"?"Tekst główny DOCX":ext is ".zip" or ".apk"?"Lista wpisów":"Tekst");accept.Enabled=true;
     }
     async Task ShowPage(int index){
         if(pdf==null||index<0||index>=pdf.PageCount)return;
@@ -71,7 +71,7 @@ sealed class PreviewWindow : Form
         s.Seek(0);using var stream=s.AsStreamForRead();using var source=Image.FromStream(stream);
         var pic=body.Controls.OfType<PictureBox>().FirstOrDefault();
         if(pic==null){pic=new PictureBox{Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom};body.Controls.Add(pic);}
-        pic.Image?.Dispose();pic.Image=new Bitmap(source);status.Text=$"Strona {index+1} / {pdf.PageCount}";accept.Enabled=true;
+        pic.Image?.Dispose();pic.Image=new Bitmap(source);status.Text=(LocaleText.Language()=="en"?"Page ":"Strona ")+$"{index+1} / {pdf.PageCount}";accept.Enabled=true;
     }
     async Task ShowMedia(string mime){
         var web=new WebView2{Dock=DockStyle.Fill,CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")}};

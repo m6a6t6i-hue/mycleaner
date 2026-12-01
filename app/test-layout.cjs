@@ -10,7 +10,7 @@ const {chromium}=require('playwright-core');
   const page=await browser.newPage({viewport:{width,height},deviceScaleFactor:1});
   const errors=[];page.on('pageerror',err=>errors.push(err.message));
   await page.addInitScript(({mobile})=>{
-    let history='[]';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='wipeCapacity'?{label:'Test disk',free:10*1048576,reserve:2*1048576}:m.op==='diskHealth'?{physical:mobile?[]:[{name:'Test SSD',size:256e9,media:'SSD',bus:'NVMe',health:'Healthy',operational:'OK',counters:true,temperature:42,wear:0,hours:123,readErrors:'0',writeErrors:null}],volumes:[{name:'Test volume',state:'mounted',total:256e9,free:91e9,removable:false}],at:1700000000000,source:'Fixture'}:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:true}],scope:'Kosz testowy'}:m.op==='windowsCleanup'?{bytes:10,binEstimate:0,freeBefore:100,freeAfter:110,copies:0,copyTotal:0,versions:1,versionTotal:1,temporary:0,temporaryTotal:0,trash:0,trashTotal:0,skipped:0,failed:[],partial:false,cancelled:false}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
+    let history='[]',lang='pl';const send=m=>setTimeout(()=>window.receive({n:m.n,value:m.op==='languageGet'?lang:m.op==='languageSet'?(lang=m.args[0],true):m.op==='versionReview'?'review-token':m.op==='historyGet'?history:m.op==='historySet'?(history=m.args[0],true):m.op==='wipeCapacity'?{label:'Test disk',free:10*1048576,reserve:2*1048576}:m.op==='diskHealth'?{physical:mobile?[]:[{name:'Test SSD',size:256e9,media:'SSD',bus:'NVMe',health:'Healthy',operational:'OK',counters:true,temperature:42,wear:0,hours:123,readErrors:'0',writeErrors:null}],volumes:[{name:'Test volume',state:'mounted',total:256e9,free:91e9,removable:false}],at:1700000000000,source:'Fixture'}:m.op==='capacity'?{label:mobile?'Pamięć telefonu':'Dysk C:',total:256e9,free:91e9}:m.op==='trashList'?{rows:[{name:'deleted.txt',path:'Trash/deleted.txt',size:2000,id:'trash-1',deletable:true}],scope:'Kosz testowy'}:m.op==='windowsCleanup'?{bytes:10,binEstimate:0,freeBefore:100,freeAfter:110,copies:0,copyTotal:0,versions:1,versionTotal:1,temporary:0,temporaryTotal:0,trash:0,trashTotal:0,skipped:0,failed:[],partial:false,cancelled:false}:m.op==='view'?true:m.op==='equal'?false:m.op==='document'||m.op==='preview'?'Wspólny początek\n'.repeat(400)+(m.args[0]==='c'?'Cena 100 zł':'Cena 150 zł')+'\nBez zmian w środku\n'+(m.args[0]==='c'?'Termin: maj':'Termin: lipiec')+'\nWspólny koniec':[]}),1);
     if(mobile)window.MyleanerAndroid={send:raw=>send(JSON.parse(raw))};
     else window.chrome.webview={addEventListener(){},postMessage:send};
   },{mobile});
@@ -158,6 +158,15 @@ const {chromium}=require('playwright-core');
   await page.getByRole('button',{name:'Rozpocznij nadpisywanie'}).click();
   await page.getByRole('dialog').getByText('Weryfikacja: każdy przebieg',{exact:true}).waitFor();
   await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
+  await page.evaluate(()=>jump('Przegląd'));
+  await page.locator('#languagePicker').selectOption('en');
+  await page.getByRole('button',{name:'Cleanup',exact:true}).waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'),'en');
+  await page.getByRole('button',{name:'Drive status',exact:true}).click();
+  await page.getByRole('heading',{name:'Storage capacity'}).waitFor();
+  await page.getByRole('button',{name:'Run benchmark'}).waitFor();
+  await page.locator('#languagePicker').selectOption('pl');
+  await page.getByRole('heading',{name:'Pojemność nośnika'}).waitFor();
   assert.deepEqual(errors,[]);
   await page.close();
  }

@@ -42,6 +42,8 @@ public final class Main extends Activity {
         @JavascriptInterface public void send(String raw){
             try{
                 JSONObject req=new JSONObject(raw);int n=req.getInt("n");String op=req.getString("op");JSONArray a=req.getJSONArray("args");
+                if("languageGet".equals(op)){reply(n,LocaleText.language(Main.this),null);return;}
+                if("languageSet".equals(op)){String lang=a.getString(0);if(!LocaleText.set(Main.this,lang)){reply(n,null,"Nieprawidłowy język.");return;}reply(n,true,null);return;}
                 if("operationSnapshot".equals(op)){reply(n,OperationService.snapshot(),null);return;}
                 if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
