@@ -25,6 +25,8 @@ public final class Main extends Activity {
 
     private int pending=-1, viewing=-1;
     private String pendingKind="scan";
+    private int imageRequest=-1;
+    private JSONArray imageSelection;
     public void onCreate(Bundle state){
         super.onCreate(state); OperationService.initialize(this);wipe=OperationService.wipe;web=new WebView(this);setContentView(web);
         web.getSettings().setJavaScriptEnabled(true);
@@ -44,6 +46,7 @@ public final class Main extends Activity {
                 if("operationAck".equals(op)){OperationService.ack(Main.this,a.getString(0));reply(n,true,null);return;}
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
                 if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op));return;}
+                if("recoveryImageScan".equals(op)||"recoveryImageCopy".equals(op)){runOnUiThread(()->pickImage(n,op,a));return;}
                 if("recoveryCopy".equals(op)){runOnUiThread(()->startOperation(n,op,a));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}
@@ -100,11 +103,29 @@ public final class Main extends Activity {
             }else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},91);
         }catch(Exception ex){pending=-1;reply(n,null,"Nie można otworzyć ustawień dostępu do pamięci.");}
     }
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==94||req==95){finishImagePick(req,result,data);return;}if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==91)afterPermission();}
     private void afterPermission(){
         if(pending==-1)return;
         if(allowed())startScan();else{int n=pending;pending=-1;reply(n,null,"Pełny skan wymaga dostępu do plików w pamięci urządzenia.");}
+    }
+    private void pickImage(int n,String kind,JSONArray args){
+        if(imageRequest!=-1||OperationService.busy()){reply(n,null,"Inna operacja już trwa.");return;}
+        imageRequest=n;imageSelection=args;
+        try{Intent intent=new Intent(kind.equals("recoveryImageScan")?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT_TREE);
+            if(kind.equals("recoveryImageScan")){intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+            else intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            startActivityForResult(intent,kind.equals("recoveryImageScan")?94:95);
+        }catch(Exception ex){imageRequest=-1;reply(n,null,ex.getMessage());}
+    }
+    private void finishImagePick(int req,int result,Intent data){
+        int n=imageRequest;imageRequest=-1;if(n<0)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){reply(n,null,null);return;}
+        try{Uri uri=data.getData();JSONArray args=new JSONArray().put(uri.toString());
+            if(req==95)args.put(imageSelection.getJSONArray(0));
+            startOperation(n,req==94?"recoveryImageScan":"recoveryImageCopy",args);
+        }catch(Exception ex){reply(n,null,ex.getMessage());}
+        finally{imageSelection=null;}
     }
     private void startScan(){
         int n=pending;pending=-1;startOperation(n,pendingKind,new JSONArray());
