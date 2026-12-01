@@ -434,7 +434,7 @@ async function initTheme(){
 function toolsMenu(host){
  const grid=el('div',null,host,'tool-grid');
  for(const [label,desc,key,target] of [['Sprzątanie','Znajdź zbędne pliki','brush','Sprzątanie'],['Czyszczenie dysku','Nadpisz wolne miejsce','drive','Czyszczenie dysku'],['Odzyskiwanie plików','Przywróć dostępne pliki','restore','Odzyskiwanie plików'],['Stan dysku','Zajętość i największe pliki','Zajętość','Stan dysku']]){
- const b=button(grid,'',()=>jump(target),'tool-tile'+(target==='Czyszczenie dysku'?' wipe':''));b.append(icon(key));el('b',label,b);el('small',desc,b)}
+ const b=button(grid,'',()=>jump(target),'tool-tile'+(target==='Czyszczenie dysku'?' wipe':''));b.setAttribute('aria-label',label);b.append(icon(key));el('b',label,b);el('small',desc,b)}
 }
 function fileMeta(host,f){fileLabel(host,f)}
 function compareNumbers(a,b){

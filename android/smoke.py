@@ -303,6 +303,8 @@ find("Wróć",tap=True,exact=True)
 find("Rozpocznij skanowanie",tap=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
 find("Usuń qa-old.crdownload",exact=True,scroll=True)
+tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
+assert any(n.get("text")=="Usuń qa-old.crdownload" and n.get("checked")=="false" for n in tree.iter("node")), "Partial download must not be preselected"
 find("Usuń qa-old.crdownload",tap=True,exact=True,scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
 find("Potwierdzam sprzątanie",tap=True,scroll=True)
