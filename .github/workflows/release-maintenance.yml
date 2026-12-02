@@ -1,0 +1,47 @@
+name: Label historical Mylean releases
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/release-maintenance.yml']
+  workflow_run:
+    workflows: ['Myleaner builds']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: release-maintenance
+  cancel-in-progress: false
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      APPROVED_RUN: '46867202549'
+      APPROVED_COMMIT: '915af4f906eb1366adf325bfb139a2f8da09be5a'
+      APPROVED_TAG: 'v0.2.93'
+    steps:
+      - name: Confirm verified replacement and label unsupported versions
+        shell: bash
+        run: |
+          set -euo pipefail
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$APPROVED_RUN")
+          if ! jq -e --arg sha "$APPROVED_COMMIT" '.head_sha == $sha and .head_branch == "main" and .status == "completed" and .conclusion == "success"' <<< "$run" >/dev/null; then
+            echo "Approved main build has not completed; no release modifications."
+            exit 0
+          fi
+          rel=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$APPROVED_TAG")
+          jq -e --arg sha "$APPROVED_COMMIT" '.target_commitish == $sha and (.draft | not) and ([.assets[].name] | contains(["Myleaner-Android.apk","Myleaner-Windows-x64.exe","SHA256SUMS.txt","Myleaner-Licenses.zip"]))' <<< "$rel" >/dev/null
+          gh release edit "$APPROVED_TAG" -R "$GITHUB_REPOSITORY" --title "Mylean 0.3.0 — verified public beta"
+          for tag in v0.2.28 v0.2.25 v0.2.23 v0.1.20 v0.1.16 v0.1.15 v0.1.14 v0.1.13 v0.1.6 v0.1.4 v0.1.3 v0.1.2; do
+            info=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json name,body)
+            title=$(jq -r '.name // ""' <<< "$info")
+            if [[ "$title" == "Unsupported — "* ]]; then continue; fi
+            notes=$(mktemp)
+            printf '> **UNSUPPORTED / NIEOBSŁUGIWANA WERSJA.** Historical test build; missing later data-loss safeguards. Do not use on important files. Use the verified 0.3.0 release instead: https://github.com/%s/releases/tag/%s\n\n' "$GITHUB_REPOSITORY" "$APPROVED_TAG" > "$notes"
+            jq -r '.body // ""' <<< "$info" >> "$notes"
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" --title "Unsupported — $tag" --prerelease --notes-file "$notes"
+            rm -f "$notes"
+          done
