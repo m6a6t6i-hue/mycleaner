@@ -197,7 +197,11 @@ final class RecoveryEngine {
             if(offset<0||size<=0||size>reader.size-offset||!e.getString("hash").equals(reader.hash(offset,size)))throw new IOException("Plik zmienił się od skanowania.");
             if(!target.createNewFile())throw new IOException("Plik docelowy już istnieje.");
             try(FileOutputStream out=new FileOutputStream(target)){byte[] b=new byte[131072];long left=size,at=offset;while(left>0){int n=reader.read(at,b,0,(int)Math.min(left,b.length));if(n<=0)throw new EOFException();out.write(b,0,n);left-=n;at+=n;}out.getFD().sync();}
-            checked(e);if(target.length()!=size||!e.getString("hash").equals(VersionVault.digest(target)))throw new IOException("Niepełna kopia.");
+            checked(e);
+            // RawCarver uses hexadecimal SHA-256; VersionVault returns Base64 SHA-256.
+            StringBuilder actual=new StringBuilder();
+            for(byte v:android.util.Base64.decode(VersionVault.digest(target),android.util.Base64.NO_WRAP))actual.append(String.format(Locale.ROOT,"%02x",v&255));
+            if(target.length()!=size||!e.getString("hash").equals(actual.toString()))throw new IOException("Niepełna kopia.");
         }
     }
     String thumbnail(String id)throws Exception{
