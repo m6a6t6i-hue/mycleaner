@@ -76,14 +76,23 @@ sealed class WindowsCleanup {
     }
     public static int SelfTest(){
         // All destructive fixture operations are isolated under a fresh Downloads child.
-        string parent=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+        string parent=Files.DownloadRoot;
         Directory.CreateDirectory(parent);
         string dir=Path.Combine(parent,"Mylean-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
         try{
             string a=Path.Combine(dir,"a.txt"),b=Path.Combine(dir,"b.txt"),v1=Path.Combine(dir,"story-v1.txt"),v2=Path.Combine(dir,"story-v2.txt"),keep=Path.Combine(dir,"keep.txt");
             File.WriteAllText(a,"same");File.WriteAllText(b,"same");File.WriteAllText(v1,"old");File.WriteAllText(v2,"new");File.WriteAllText(keep,"same");
+            string oldInstaller=Path.Combine(dir,"Myleaner-Windows-x64.exe"),newInstaller=Path.Combine(dir,"Myleaner-Windows-x64 (1).exe"),copy=Path.Combine(dir,"Myleaner-Windows-x64 (2).exe"),other=Path.Combine(dir,"Other.exe");
+            File.WriteAllText(oldInstaller,"old installer");File.WriteAllText(newInstaller,"new installer");File.WriteAllText(copy,"new installer");File.WriteAllText(other,"other app");
+            foreach(var file in new[]{oldInstaller,newInstaller,copy})File.WriteAllText(file+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
+            File.SetLastWriteTimeUtc(oldInstaller,DateTime.UtcNow.AddDays(-3));File.SetLastWriteTimeUtc(newInstaller,DateTime.UtcNow.AddDays(-1));File.SetLastWriteTimeUtc(copy,DateTime.UtcNow);
+            File.WriteAllText(other+":UserData","unique");
             var f=new Files();var scan=f.Scan(dir);
             var rows=JsonSerializer.SerializeToElement(scan).GetProperty("files").EnumerateArray().ToDictionary(x=>x.GetProperty("path").GetString()!,x=>x.GetProperty("id").GetString()!);
+            if(!f.Get(rows["Myleaner-Windows-x64.exe"]).cleanupEligible||!f.Get(rows["Myleaner-Windows-x64 (1).exe"]).cleanupEligible||f.Get(rows["Other.exe"]).cleanupEligible)return 34;
+            try{f.DeletePair(rows["Other.exe"],rows["Myleaner-Windows-x64 (1).exe"],true,CancellationToken.None);return 35;}catch(IOException){}
+            if(f.DeletePair(rows["Myleaner-Windows-x64 (2).exe"],rows["Myleaner-Windows-x64 (1).exe"],false,CancellationToken.None)!=13||File.Exists(copy))return 36;
+            if(f.DeletePair(rows["Myleaner-Windows-x64.exe"],rows["Myleaner-Windows-x64 (1).exe"],true,CancellationToken.None)!=13||File.Exists(oldInstaller)||File.ReadAllText(newInstaller)!="new installer"||!File.ReadAllText(newInstaller+":Zone.Identifier").Contains("ZoneId=3"))return 37;
             File.WriteAllText(keep,"changed");
             try{f.DeletePair(rows["keep.txt"],rows["a.txt"],false,CancellationToken.None);return 11;}catch(IOException){}
             if(!File.Exists(keep)||f.DeletePair(rows["b.txt"],rows["a.txt"],false,CancellationToken.None)!=4||File.Exists(b)||File.ReadAllText(a)!="same")return 12;

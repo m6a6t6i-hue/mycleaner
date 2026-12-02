@@ -21,19 +21,28 @@ static class Native
     struct HandleInfo {public uint attributes,createLow,createHigh,accessLow,accessHigh,writeLow,writeHigh,volume,sizeHigh,sizeLow,links,indexHigh,indexLow;}
     [DllImport("kernel32",SetLastError=true)]static extern bool GetFileInformationByHandle(SafeFileHandle h,out HandleInfo info);
     [DllImport("kernel32",SetLastError=true)]static extern bool GetFileInformationByHandleEx(SafeFileHandle h,int kind,byte[] buffer,uint size);
-    public record Identity(uint volume,ulong index,ulong size,ulong write,ulong created,long change);
+    public record Identity(uint volume,ulong index,ulong size,ulong write,ulong created,long change,long zoneSize=0);
     public static Identity Inspect(FileStream f){
         if(!GetFileInformationByHandle(f.SafeFileHandle,out var info)||info.links!=1||
            (info.attributes&(uint)(FileAttributes.Directory|FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Encrypted))!=0)
             throw new IOException("Chroniony plik lub dowiązanie.");
         byte[] buffer=new byte[65536];
-        if(!GetFileInformationByHandleEx(f.SafeFileHandle,7,buffer,(uint)buffer.Length)||BitConverter.ToUInt32(buffer,0)!=0)
-            throw new IOException("Nie zweryfikowano jedynego strumienia pliku.");
-        int n=BitConverter.ToInt32(buffer,4);
-        if(n<2||n>buffer.Length-24||n%2!=0||System.Text.Encoding.Unicode.GetString(buffer,24,n)!="::$DATA")
-            throw new IOException("Dodatkowe strumienie pliku.");
+        if(!GetFileInformationByHandleEx(f.SafeFileHandle,7,buffer,(uint)buffer.Length))
+            throw new IOException("Nie zweryfikowano strumieni pliku.");
+        int pos=0;bool main=false,zone=false;long zoneSize=0;
+        while(true){
+            if(pos<0||pos>buffer.Length-24)throw new IOException("Nieprawidłowa lista strumieni.");
+            int next=BitConverter.ToInt32(buffer,pos),n=BitConverter.ToInt32(buffer,pos+4);long len=BitConverter.ToInt64(buffer,pos+8);
+            if(n<2||n>buffer.Length-pos-24||n%2!=0||len<0)throw new IOException("Nieprawidłowy strumień pliku.");
+            string name=System.Text.Encoding.Unicode.GetString(buffer,pos+24,n);
+            if(name=="::$DATA"&&!main)main=true;
+            else if(name.Equals(":Zone.Identifier:$DATA",StringComparison.OrdinalIgnoreCase)&&!zone&&len>0&&len<=65536){zone=true;zoneSize=len;}
+            else throw new IOException("Dodatkowe strumienie pliku.");
+            if(next==0)break;if(next<24+n||next>buffer.Length-pos-24)throw new IOException("Nieprawidłowa lista strumieni.");pos+=next;
+        }
+        if(!main)throw new IOException("Brak głównego strumienia pliku.");
         byte[] basic=new byte[40];if(!GetFileInformationByHandleEx(f.SafeFileHandle,0,basic,(uint)basic.Length))throw new IOException("Nie zweryfikowano czasu zmiany pliku.");
-        return new(info.volume,((ulong)info.indexHigh<<32)|info.indexLow,((ulong)info.sizeHigh<<32)|info.sizeLow,((ulong)info.writeHigh<<32)|info.writeLow,((ulong)info.createHigh<<32)|info.createLow,BitConverter.ToInt64(basic,24));
+        return new(info.volume,((ulong)info.indexHigh<<32)|info.indexLow,((ulong)info.sizeHigh<<32)|info.sizeLow,((ulong)info.writeHigh<<32)|info.writeLow,((ulong)info.createHigh<<32)|info.createLow,BitConverter.ToInt64(basic,24),zoneSize);
     }
     public static FileStream OpenForMove(string p) {
         var handle=CreateFileW(p,0x80010000,0,IntPtr.Zero,3,0x00200000,IntPtr.Zero);

@@ -38,7 +38,7 @@ static class Program
         return window.Result;
     }
 }
-record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible,bool cleanupEligible=false,string? versionKey=null,bool temporaryEligible=false,string? versionNumber=null);
+record Item(string id,string path,long size,long time,string hash,bool eligible,bool versionEligible,bool cleanupEligible=false,string? versionKey=null,bool temporaryEligible=false,string? versionNumber=null,string? zoneHash=null);
 class Files
 {
     public static bool Equal(Stream a,Stream b)
@@ -57,7 +57,28 @@ class Files
         }
         return false;
     }
-    static string DownloadRoot=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+    [System.Runtime.InteropServices.DllImport("shell32.dll")]
+    static extern int SHGetKnownFolderPath(ref Guid id,uint flags,IntPtr token,out IntPtr path);
+    internal static string DownloadRoot{
+        get{
+            IntPtr ptr=IntPtr.Zero;
+            try{var id=new Guid("374DE290-123F-4565-9164-39C4925E467B");if(SHGetKnownFolderPath(ref id,0,IntPtr.Zero,out ptr)==0&&System.Runtime.InteropServices.Marshal.PtrToStringUni(ptr) is string path&&!string.IsNullOrWhiteSpace(path))return Path.GetFullPath(path);}
+            catch{}finally{if(ptr!=IntPtr.Zero)System.Runtime.InteropServices.Marshal.FreeCoTaskMem(ptr);}
+            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads");
+        }
+    }
+    static string StripCounter(string name)=>System.Text.RegularExpressions.Regex.Replace(name,@"(?: *\([1-9][0-9]{0,2}\))+(?=\.[^.]+$)","");
+    static bool CounterPair(Item a,Item b,string x,string y){
+        if(a.time<=0||b.time<=0||a.time==b.time||a.hash==b.hash&&a.size==b.size||!Path.GetDirectoryName(x)!.Equals(Path.GetDirectoryName(y),StringComparison.OrdinalIgnoreCase))return false;
+        string left=Path.GetFileName(x),right=Path.GetFileName(y),cleanLeft=StripCounter(left),cleanRight=StripCounter(right);
+        return (left!=cleanLeft||right!=cleanRight)&&cleanLeft.Equals(cleanRight,StringComparison.OrdinalIgnoreCase)&&new[]{".exe",".msi",".zip",".7z",".apk",".aab",".pdf",".txt",".doc",".docx",".xls",".xlsx",".ppt",".pptx",".odt",".rtf",".md",".csv"}.Contains(Path.GetExtension(x).ToLowerInvariant());
+    }
+    static string ZoneHash(string path,Native.Identity identity){
+        if(identity.zoneSize==0)return "";
+        using var stream=Open(path+":Zone.Identifier");
+        if(stream.Length!=identity.zoneSize)throw new IOException("Zmieniono metadane pobrania.");
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
     static readonly string[] UserRoots=new[]{DownloadRoot,Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),Environment.GetFolderPath(Environment.SpecialFolder.MyMusic),Environment.GetFolderPath(Environment.SpecialFolder.MyVideos),Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)}.Where(x=>!string.IsNullOrWhiteSpace(x)).Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     static bool Within(string p,string d)=>p.StartsWith(d.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase);
     static bool PartialDownload(string p)=>System.Text.RegularExpressions.Regex.IsMatch(p,@"\.(crdownload|part|download)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
@@ -80,7 +101,7 @@ class Files
         number=null;
         string ext=Path.GetExtension(p).ToLowerInvariant();
         if(!new[]{".txt",".md",".csv",".json",".xml",".pdf",".doc",".docx",".xls",".xlsx",".ppt",".pptx",".odt",".zip",".7z",".exe",".msi",".apk",".aab"}.Contains(ext))return null;
-        string stem=Path.GetFileNameWithoutExtension(p);
+        string stem=Path.GetFileNameWithoutExtension(StripCounter(Path.GetFileName(p)));
         var m=System.Text.RegularExpressions.Regex.Match(stem,@"^(.+?)[ _.-]+(?:v(\d+(?:\.\d+){0,3})|(\d+\.\d+(?:\.\d+){0,2}))([ _-][A-Za-z][A-Za-z0-9_-]*)?$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if(!m.Success)return null;
         var ver=m.Groups[2].Success?m.Groups[2].Value:m.Groups[3].Value;
@@ -105,7 +126,7 @@ class Files
         var dirs=new Stack<string>(); dirs.Push(root);var pending=new List<string>();long folders=0,lastReport=-1000;int checkedFiles=0;
         void Report(string phase,string path,double done=0,int budget=0,bool force=false){if(!force&&clock.ElapsedMilliseconds-lastReport<200)return;lastReport=clock.ElapsedMilliseconds;progress?.Invoke(new {phase,path,files=pending.Count,folders,checkedFiles,count=pending.Count,done,budget,eta=-1});}
         Report("Wyszukiwanie plików",root,force:true);
-        bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
+        bool downloads=string.Equals(root.TrimEnd(Path.DirectorySeparatorChar),DownloadRoot.TrimEnd(Path.DirectorySeparatorChar),StringComparison.OrdinalIgnoreCase);
         while(dirs.Count>0) {
             stop.ThrowIfCancellationRequested();var dir=dirs.Pop();folders++;Report("Wyszukiwanie plików",dir);
             try {
@@ -131,15 +152,15 @@ class Files
                     // Only loose numbered downloads may become candidates.
                     bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"(?: *\([1-9][0-9]{0,2}\))+\.(pdf|txt|docx|xlsx|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
-                    bool safe=false;string? version=null,number=null;bool temporary=false;Native.Identity? snapshot=null;
+                    bool safe=false;string? version=null,number=null,zoneHash=null;bool temporary=false;Native.Identity? snapshot=null;
                     if(stream.Length>0)try{snapshot=Native.Inspect(stream);}catch(IOException){}
                     string? hash=snapshot==null?null:cache.Match(p,snapshot);
                     if(hash==null){using var digest=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);long bytes=0,length=stream.Length;int count;while((count=stream.Read(hashBuffer,0,hashBuffer.Length))>0){stop.ThrowIfCancellationRequested();digest.AppendData(hashBuffer,0,count);bytes+=count;Report("Odczytywanie plików",p,checkedFiles+Math.Min(1,bytes/(double)Math.Max(1,length)),pending.Count);}hash=Convert.ToHexString(digest.GetHashAndReset());hashedBytes+=bytes;}else reusedHashes++;
                     if(snapshot!=null){try{if(Native.Inspect(stream)!=snapshot)throw new IOException("Plik zmienił się podczas skanowania.");}catch(IOException){skipped++;continue;}cache.Add(p,snapshot,hash);}
-                    if(snapshot!=null&&SafeUserFile(p)){identities[id]=snapshot;safe=true;version=VersionFamily(p,out number);
+                    if(snapshot!=null&&SafeUserFile(p)){try{zoneHash=ZoneHash(p,snapshot);if(Native.Inspect(stream)!=snapshot)throw new IOException("Plik zmienił się podczas skanowania.");identities[id]=snapshot;safe=true;version=VersionFamily(p,out number);}catch(IOException){safe=false;}
                         temporary=PartialDownload(p)&&Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)&&f.LastWriteTimeUtc<=DateTime.UtcNow.AddDays(-30)&&stream.Length<=256L*1024*1024;
                     }
-                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary,number);
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary&&safe,number,zoneHash);
             }catch(OperationCanceledException){throw;}catch(Exception){skipped++;}finally{checkedFiles++;Report("Odczytywanie plików",p,checkedFiles,pending.Count);}
         }
         stop.ThrowIfCancellationRequested();Report("Odczytywanie plików",root,pending.Count,pending.Count,true);cache.Save();return new {files=items.Values.ToArray(),skipped,excluded,protectedCount,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
@@ -162,9 +183,10 @@ class Files
         if(target==keeper||!t.cleanupEligible||!k.cleanupEligible||!identities.TryGetValue(target,out var ti)||!identities.TryGetValue(keeper,out var ki)||ti.volume==ki.volume&&ti.index==ki.index)
             throw new IOException("Niepotwierdzona para plików.");
         if(version){
-            if(t.versionKey==null||t.versionKey!=k.versionKey||t.versionNumber==null||t.versionNumber==k.versionNumber||VersionFamily(PathOf(target),out var tn)!=t.versionKey||VersionFamily(PathOf(keeper),out var kn)!=k.versionKey||tn!=t.versionNumber||kn!=k.versionNumber)
-                throw new IOException("Brak jednoznacznej rodziny wersji.");
-        }else if(t.size!=k.size||t.hash!=k.hash)throw new IOException("Kopie różnią się.");
+            bool named=t.versionKey!=null&&t.versionKey==k.versionKey&&t.versionNumber!=null&&t.versionNumber!=k.versionNumber&&VersionFamily(PathOf(target),out var tn)==t.versionKey&&VersionFamily(PathOf(keeper),out var kn)==k.versionKey&&tn==t.versionNumber&&kn==k.versionNumber;
+            if(!named&&!CounterPair(t,k,PathOf(target),PathOf(keeper)))throw new IOException("Brak potwierdzonej rodziny wersji.");
+        }else if(t.size!=k.size||t.hash!=k.hash||t.zoneHash==null||k.zoneHash==null||t.zoneHash!=k.zoneHash)throw new IOException("Kopie różnią się zawartością lub metadanymi.");
+        if(ZoneHash(PathOf(target),ti)!=t.zoneHash||ZoneHash(PathOf(keeper),ki)!=k.zoneHash)throw new IOException("Metadane pobrania zmieniły się.");
         using var held=Checked(keeper,false);using var source=Checked(target,true);
         if(!version&&!Equal(source,held))throw new IOException("Kopie różnią się.");
         stop.ThrowIfCancellationRequested();
@@ -175,7 +197,7 @@ class Files
         var it=Get(id);var p=PathOf(id);
         if(!it.temporaryEligible||!PartialDownload(p)||!Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)||File.GetLastWriteTimeUtc(p)>DateTime.UtcNow.AddDays(-30))
             throw new IOException("Nieaktualne niedokończone pobranie.");
-        using var f=Checked(id,true);stop.ThrowIfCancellationRequested();
+        if(ZoneHash(p,identities[id])!=it.zoneHash)throw new IOException("Metadane pobrania zmieniły się.");using var f=Checked(id,true);stop.ThrowIfCancellationRequested();
         if(Native.Inspect(f)!=identities[id])throw new IOException("Plik się zmienił.");
         Native.DeleteChecked(f);f.Dispose();items.Remove(id);identities.Remove(id);return it.size;
     }
