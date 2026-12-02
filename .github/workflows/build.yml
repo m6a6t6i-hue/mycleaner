@@ -1,4 +1,5 @@
 name: Myleaner builds
+# Fresh CI run after stalled retry; all existing test and release gates are retained.
 on:
   push:
     branches: [main, feature/android-cleanup]
