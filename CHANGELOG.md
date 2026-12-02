@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+
+- Integrate supplied six vector animations in both platform builds, with static reduced-motion frames, localized scan button labels and phase-specific operation art. Retain the main circular cleanup control and real progress metrics.
+- Fix recovery destination validation: exclude previously recovered directories only during searching, not when creating output.
+- Build-time SVG embedding uses the existing data-only content security policy, no network or new dependencies.
+
 ## 0.4.1
 
 - Extend shared read-only carver with GIF, static WebP, and conservative non-fragmented MP4/MOV candidate detection (explicit atom sizes, track metadata and chunk offsets inside media data). No full decoding or guarantee of original deletion. Applies to accessible cache containers and RAW image scanning.

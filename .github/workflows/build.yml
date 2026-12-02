@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - run: python3 app/vector-animations.py
       - run: npm install --prefix "$RUNNER_TEMP/ui" playwright-core@1.56.1
       - run: NODE_PATH="$RUNNER_TEMP/ui/node_modules" node app/test-layout.cjs
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -30,6 +31,7 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '8.0.x'
+      - run: python app/vector-animations.py
       - name: Restore and audit NuGet dependencies
         run: |
           dotnet restore windows/Myleaner.csproj -r win-x64
@@ -87,6 +89,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.9'
+      - run: python3 app/vector-animations.py
       - run: node android/test-progress.cjs
       - name: Native version safety tests
         run: |

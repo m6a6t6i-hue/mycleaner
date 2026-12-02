@@ -32,7 +32,7 @@ final class RecoveryEngine {
         File root=root();String path=f.getAbsolutePath();
         if(!path.startsWith(root.getPath()+File.separator)||!path.equals(f.getCanonicalPath()))return false;
         String relative=path.substring(root.getPath().length()+1);
-        if(relative.matches("(?i)^(Android/(data|obb)|\\.myleaner-quarantine)(/.*)?$")||relative.startsWith("Download/Mylean-Recovered-"))return false;
+        if(relative.matches("(?i)^(Android/(data|obb)|\\.myleaner-quarantine)(/.*)?$") )return false;
         File at=root;
         for(String part:relative.split("/")){
             at=new File(at,part);if(Files.isSymbolicLink(at.toPath()))return false;
@@ -83,13 +83,14 @@ final class RecoveryEngine {
             }
         }
     }
+    private boolean recoveredOutput(File f)throws IOException{return f.getAbsolutePath().startsWith(root().getPath()+"/Download/Mylean-Recovered-");}
     private void hiddenTrash(File root,AtomicBoolean stop,Listener listener)throws Exception{
         ArrayDeque<File> stack=new ArrayDeque<>();stack.push(root);
         ScanRules rules=ScanRules.load(context);
         while(!stack.isEmpty()&&!stop.get()&&!limited){
             File dir=stack.pop();File[] children=dir.listFiles();if(children==null){skipped++;continue;}
             for(File f:children){if(stop.get()||limited)break;if(++visited>VISIT_LIMIT){limited=true;break;}
-                try{if(!safe(f)||rules.contains(f))continue;if(f.isDirectory()){stack.push(f);continue;}
+                try{if(!safe(f)||recoveredOutput(f)||rules.contains(f))continue;if(f.isDirectory()){stack.push(f);continue;}
                     String n=f.getName();if(n.matches("^\\.trashed-[0-9]+-.+")){String name=n.replaceFirst("^\\.trashed-[0-9]+-","");add(f,name,"hiddenTrash",null);}
                 }catch(Exception ex){skipped++;}
             }
@@ -111,7 +112,7 @@ final class RecoveryEngine {
             File dir=stack.pop();File[] children=dir.listFiles();if(children==null){skipped++;continue;}
             for(File f:children){if(stop.get()||limited)break;if(++visited>VISIT_LIMIT){limited=true;break;}
                 try{
-                    if(!safe(f)||rules.contains(f))continue;if(f.isDirectory()){stack.push(f);continue;}
+                    if(!safe(f)||recoveredOutput(f)||rules.contains(f))continue;if(f.isDirectory()){stack.push(f);continue;}
                     if(!cacheContainer(f)||!f.isFile()||!f.canRead())continue;
                     StructStat stat=Os.lstat(f.getPath());if(!OsConstants.S_ISREG(stat.st_mode)||stat.st_size<=0)continue;
                     if(stat.st_size>CONTAINER_LIMIT){skipped++;continue;}
