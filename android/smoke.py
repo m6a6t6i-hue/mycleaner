@@ -48,6 +48,7 @@ def scroll_window(nodes):
 
 def find(label, tap=False, seconds=90, exact=False, scroll=False):
     stop = time.monotonic() + seconds
+    missing_scrolls = 0
     while time.monotonic() < stop:
         try:
             adb("shell", "uiautomator", "dump", "/data/local/tmp/myleaner-ui.xml")
@@ -96,6 +97,11 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
             return
         if scroll and clipped:
             scroll_results(direction,upper,lower)
+        elif scroll and missing_scrolls < 16:
+            # Some WebView versions omit fully offscreen nodes entirely. Search
+            # down, then up; keep exact text and enabled/clickable checks.
+            scroll_results(missing_scrolls < 8,upper,lower)
+            missing_scrolls += 1
         time.sleep(.3)
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
     print(adb("logcat","-d","-s","MyleanVault:*","MyleanOperations:*","AndroidRuntime:E")[-24000:])
@@ -178,7 +184,7 @@ adb("shell","am","start","-W","-n",PKG+"/.Main")
 find("UWAGA — RYZYKO TRWAŁEJ UTRATY DANYCH",exact=True)
 find("Przeczytałem ostrzeżenie i rozumiem ryzyko.",tap=True,exact=True,scroll=True)
 find("Akceptuję i kontynuuję",tap=True,exact=True,scroll=True)
-find("Sprzątanie",tap=True,exact=True)
+find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Rozpocznij skanowanie",tap=True,exact=True)
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
@@ -212,7 +218,7 @@ print("One scan found byte-identical files in Documents and Download.")
 find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wróć",tap=True,exact=True)
 # Use the new main-menu tile directly instead of swiping to a legacy result tile.
-find("Stan dysku",tap=True)
+find("Stan dysku",tap=True,exact=True,scroll=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
     find("Znajdź plik do podglądu",tap=True,scroll=True)
     # The search field receives focus as soon as the picker opens.
@@ -230,7 +236,7 @@ print("Photo and document previews opened and returned to results.")
 
 # Select reversible quarantine for the old version, then run one combined operation.
 find("Wróć",tap=True,exact=True)
-find("Sprzątanie",tap=True)
+find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Wersje",tap=True,exact=True,scroll=True)
 find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
 find("Wybrana wersja do zachowania",exact=True)
@@ -263,7 +269,7 @@ except subprocess.CalledProcessError:
 else:
     raise AssertionError("Version was not moved")
 find("Gotowe",tap=True,exact=True)
-find("Sprzątanie",tap=True)
+find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Kwarantanna Mylean",tap=True)
 find("qa-story-v1.txt",scroll=True)
 find("Przywróć",tap=True,exact=True,scroll=True)
@@ -345,7 +351,7 @@ for path in [oldpath,trashpath]:
         raise AssertionError("Selected file still exists: "+path)
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 find("Gotowe",tap=True,exact=True,scroll=True)
-find("Sprzątanie",tap=True)
+find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Rozpocznij skanowanie")
 print("Default cleanup deleted old version and trash, retained latest and reset results.")
 
@@ -365,7 +371,7 @@ with tempfile.TemporaryDirectory() as folder:
     adb("push",str(photo),"/data/media/0/DCIM/.thumbnails/qa-existing-thumb.jpg")
     adb("push",str(photo),"/data/media/0/Pictures/hlthumbs/qa-existing-hlthumb.jpg")
 find("Wróć",tap=True,exact=True)
-find("Odzyskiwanie plików",tap=True)
+find("Odzyskiwanie plików",tap=True,exact=True,scroll=True)
 find("Skanuj w poszukiwaniu danych",tap=True)
 find("recovery-proof.txt",scroll=True)
 find("recovery-backup.bak",scroll=True)
@@ -384,12 +390,12 @@ print("Recovery copied surviving trash data without modifying the source.")
 
 # Test actual internal storage benchmark through the foreground service.
 find("Gotowe",tap=True,exact=True,scroll=True)
-find("Stan dysku",tap=True,exact=True)
+find("Stan dysku",tap=True,exact=True,scroll=True)
 find("Sprawdź kondycję",tap=True,exact=True,scroll=True)
 find("Woluminy pamięci",scroll=True)
 find("Temperatura, zużycie i błędy sprzętowe",scroll=True)
 find("Wróć",tap=True,exact=True)
-find("Stan dysku",tap=True,exact=True)
+find("Stan dysku",tap=True,exact=True,scroll=True)
 find("Uruchom benchmark",tap=True,exact=True,scroll=True)
 find("Rozpocznij test",tap=True,exact=True,scroll=True)
 find("Test zakończony",seconds=120,scroll=True)

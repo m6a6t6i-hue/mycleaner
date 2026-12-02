@@ -23,7 +23,7 @@ const {chromium}=require('playwright-core');
   await page.getByRole('button',{name:'Akceptuję i kontynuuję'}).click();
   await page.getByText('91 GB',{exact:true}).waitFor();
   await page.reload();await page.getByText('91 GB',{exact:true}).waitFor();
-  assert.equal(await page.locator('.tool-tile').count(),4);
+  assert.equal(await page.locator('.tool-tile').count(),4);if(mobile){const tool=await page.locator('.tool-grid').boundingBox(),metrics=await page.locator('.system-dashboard').boundingBox();assert.ok(tool.y+tool.height<=metrics.y+1,'Primary tools must be before telemetry');}
   await page.waitForFunction(()=>{const i=document.querySelector('.brand-icon');return i?.complete&&i.naturalWidth===96});
   assert.equal(await page.locator('#nav,.scan-action,.results-grid').count(),0);assert.equal(await page.locator('#desktopNav').count(),mobile?0:1);
   assert.equal(await page.locator('#homeBack').isVisible(),false);
