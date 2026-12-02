@@ -104,7 +104,16 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
             scroll_results(missing_scrolls < 8,upper,lower)
             missing_scrolls += 1
         time.sleep(.3)
-    print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
+    dump = adb("shell","cat","/data/local/tmp/myleaner-ui.xml")
+    try:
+        # Keep the actual button role/name/bounds in CI logs, not just the tail
+        # of the accessibility tree (which can contain only dashboard charts).
+        for node in ET.fromstring(dump).iter("node"):
+            if node.get("text") or node.get("content-desc") or node.get("clickable") == "true":
+                print("UI NODE", {k: node.get(k) for k in ("text","content-desc","resource-id","class","clickable","enabled","bounds")})
+    except ET.ParseError:
+        print(dump[:12000])
+    print(dump[-7000:])
     print(adb("logcat","-d","-s","MyleanVault:*","MyleanOperations:*","AndroidRuntime:E")[-24000:])
     print(adb("logcat","-d","-t","600")[-12000:])
     raise RuntimeError("Missing UI element: " + str(label))
