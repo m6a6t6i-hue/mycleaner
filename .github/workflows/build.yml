@@ -30,8 +30,11 @@ jobs:
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '8.0.x'
-      - name: Audit NuGet dependencies
-        run: dotnet list windows/Myleaner.csproj package --vulnerable --include-transitive
+      - name: Restore and audit NuGet dependencies
+        run: |
+          dotnet restore windows/Myleaner.csproj -r win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet list windows/Myleaner.csproj package --vulnerable --include-transitive
       - run: dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-contained true -o out
       - run: |
           $test = Start-Process -FilePath ".\out\Myleaner.exe" -ArgumentList '--self-test' -Wait -PassThru
