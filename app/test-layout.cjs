@@ -43,7 +43,7 @@ const {chromium}=require('playwright-core');
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
-  await page.getByText(mobile?'1 do usunięcia / 1 dostępnych plików':'1 do usunięcia / 1 elementów',{exact:true}).waitFor();
+  await page.getByText('Wybrano: 1 / 1',{exact:true}).waitFor();
   if(mobile){
     assert.equal(await page.locator('body>.sticky-actions').count(),1);
     const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
