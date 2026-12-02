@@ -97,18 +97,20 @@ class Files
     Dictionary<string,Item> items=new();
     static bool Plain(string p)=>(File.GetAttributes(p)&(FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Encrypted))==0;
     static FileStream Open(string p)=>new(p,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
-    public object Scan(string folder,bool full=false) {
+    public object Scan(string folder,bool full=false,string rulesJson="[]") {
         var clock=System.Diagnostics.Stopwatch.StartNew();
-        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0;long hashedBytes=0;
+        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0,excluded=0;long hashedBytes=0;var rules=new WindowsScanRules(rulesJson);
         var cache=new WindowsScanCache(root,full);
         var dirs=new Stack<string>(); dirs.Push(root);
         bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
         while(dirs.Count>0) {
             var dir=dirs.Pop();
             try {
+                if(rules.Contains(dir)){excluded++;continue;}
                 if(Unsafe(dir)) {skipped++;continue;}
                 if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {skipped++;continue;}
                 foreach(string p in Directory.GetFileSystemEntries(dir)) try {
+                    if(rules.Contains(p)){excluded++;continue;}
                     if(!Plain(p)){skipped++;continue;}
                     if(Directory.Exists(p)){dirs.Push(p);continue;}
                     var f=new FileInfo(p);using var stream=Open(p);
@@ -128,7 +130,7 @@ class Files
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
-        cache.Save();return new {files=items.Values.ToArray(),skipped,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
+        cache.Save();return new {files=items.Values.ToArray(),skipped,excluded,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
     }
     public string DiskRoot=>Path.GetPathRoot(root.Length>0?root:Environment.SystemDirectory)!;
     public void ResetScan(){items.Clear();identities.Clear();}
@@ -277,6 +279,8 @@ class Window:Form
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
                 else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
                 else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
+                else if(op=="scanRulesGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("ScanRules") as string??"[]";}
+                else if(op=="scanRulesSet"){new WindowsScanRules(args[0]);using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("ScanRules",args[0]);files.ResetScan();cleanup.Reset();result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}
                 else if(op=="historySet"){if(args[0].Length>32768)throw new IOException("Historia jest zbyt duża.");using var json=JsonDocument.Parse(args[0]);if(json.RootElement.ValueKind!=JsonValueKind.Array||json.RootElement.GetArrayLength()>50)throw new IOException("Nieprawidłowa historia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("OperationHistory",args[0]);result=true;}
                 else if(op=="recoveryInfo")result=new{configured=recovery.Configured,deepConfigured=recovery.DeepConfigured,drives=recovery.Drives()};
@@ -307,7 +311,7 @@ class Window:Form
                 else if(op=="diskHealth")result=await Task.Run(()=>DiskHealth.Read());
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
-                else if(op=="scan"){using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");using var dlg=new FolderBrowserDialog();var last=key.GetValue("LastScanFolder") as string;if(last!=null&&Directory.Exists(last))dlg.SelectedPath=last;if(dlg.ShowDialog(this)!=DialogResult.OK){result=null;}else{key.SetValue("LastScanFolder",dlg.SelectedPath);cleanup.Reset();result=await Task.Run(()=>files.Scan(dlg.SelectedPath,args.FirstOrDefault()=="full"));}}
+                else if(op=="scan"){using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");using var dlg=new FolderBrowserDialog();var last=key.GetValue("LastScanFolder") as string;if(last!=null&&Directory.Exists(last))dlg.SelectedPath=last;if(dlg.ShowDialog(this)!=DialogResult.OK){result=null;}else{key.SetValue("LastScanFolder",dlg.SelectedPath);cleanup.Reset();string rules=key.GetValue("ScanRules") as string??"[]";result=await Task.Run(()=>files.Scan(dlg.SelectedPath,args.FirstOrDefault()=="full",rules));}}
                 else if(op=="view"){await Task.Yield();using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"capacity"=>files.Capacity(),"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);

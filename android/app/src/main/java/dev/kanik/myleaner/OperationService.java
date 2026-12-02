@@ -16,7 +16,7 @@ public final class OperationService extends Service {
     static volatile List<DeviceScan.Item> files=Collections.emptyList();
     private static volatile String scanId;
     static void requireScan(String id)throws IOException{if(id==null||!id.equals(scanId))throw new IOException("Nieaktualne wyniki skanowania. Wykonaj nowy skan.");}
-    private static void clearScan(){scanId=null;files=Collections.emptyList();vault.reset();trash.reset();}
+    static void clearScan(){scanId=null;files=Collections.emptyList();vault.reset();trash.reset();}
     static final VersionVault vault=new VersionVault();
     static WipeEngine wipe;
     static TrashEngine trash;
@@ -124,7 +124,7 @@ public final class OperationService extends Service {
         else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null)roots.add(root);}}
         if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
         boolean full="full".equals(j.args.optString(0));
-        DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),new ScanCache(getCacheDir(),full));
+        DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),new ScanCache(getCacheDir(),full),ScanRules.load(this));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
         files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental");long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
         history("scan",bytes,files.size(),result.optInt("skipped")>0?"partial":"ok");return result;

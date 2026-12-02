@@ -57,8 +57,10 @@ final class DeviceScan {
     String phase="Wyszukiwanie plików";
     private final PackageManager packages;
     private final ScanCache cache;
+    private final ScanRules rules;
+    long verifiedCopyBytes;int verifiedCopies,excluded;
     int reusedSamples,reusedHashes;
-    DeviceScan(PackageManager packages,Listener listener,ScanCache cache){this.packages=packages;this.listener=listener;this.cache=cache;}
+    DeviceScan(PackageManager packages,Listener listener,ScanCache cache,ScanRules rules){this.packages=packages;this.listener=listener;this.cache=cache;this.rules=rules;}
     private JSONObject apkInfo(File file) throws JSONException {
         try {
             PackageInfo info=packages.getPackageArchiveInfo(file.getPath(),Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES);
@@ -91,7 +93,7 @@ final class DeviceScan {
         long eta=rate>0&&now-start>=600?(long)Math.ceil(Math.max(0,budget-done)/rate):-1;
         listener.report(new JSONObject().put("phase",phase).put("path",f==null?"":f.getAbsolutePath())
             .put("files",items.size()).put("folders",folders).put("checked",checked).put("count",count)
-            .put("done",done).put("budget",budget).put("eta",eta));
+            .put("done",done).put("budget",budget).put("eta",eta).put("verifiedCopyBytes",verifiedCopyBytes).put("verifiedCopies",verifiedCopies).put("reusedHashes",reusedHashes).put("excluded",excluded));
     }
     void readBytes(int n,File f)throws Exception {consumed+=n;done+=n;progress(f,false);}
     JSONObject run(List<File> roots)throws Exception {
@@ -99,11 +101,12 @@ final class DeviceScan {
         for(File root:roots)if(seen.add(root.getCanonicalPath()))dirs.add(root);
         Map<Long,List<Item>> sizes=new HashMap<>();progress(null,true);
         while(!dirs.isEmpty()){
-            File dir=dirs.removeLast();folders++;progress(dir,false);File[] children=dir.listFiles();
+            File dir=dirs.removeLast();if(rules.contains(dir)){excluded++;continue;}folders++;progress(dir,false);File[] children=dir.listFiles();
             if(children==null){skipped++;continue;}
             boolean directoryChecked=false,safeDirectory=false,writableDirectory=false;
             for(File f:children){
                 progress(dir,false);
+                if(rules.contains(f)){excluded++;continue;}
                 StructStat stat;
                 try{stat=Os.lstat(f.getPath());}catch(Exception ex){skipped++;continue;}
                 if(OsConstants.S_ISLNK(stat.st_mode)){skipped++;continue;}
@@ -179,7 +182,7 @@ final class DeviceScan {
             Item a=g.get(0);
             for(int i=1;i<g.size();i++){
                 Item b=g.get(i);long before=done;
-                try{if(equal(a,b))a.group=b.group=group;}
+                try{if(equal(a,b)){a.group=b.group=group;verifiedCopies++;verifiedCopyBytes+=b.size;}}
                 catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
                 done=before+2L*b.size;checked++;progress(b.path,false);
             }group++;
@@ -187,7 +190,7 @@ final class DeviceScan {
         cache.save(items);for(Item item:items)item.cached=null;
         JSONObject timings=new JSONObject().put("reusedSamples",reusedSamples).put("reusedHashes",reusedHashes).put("metadataMs",metadataMs).put("sampleMs",sampleMs).put("hashMs",hashMs).put("compareMs",SystemClock.elapsedRealtime()-compareStart).put("sampledBytes",sampledBytes).put("hashedBytes",hashedBytes).put("comparedBytes",comparedBytes).put("totalMs",SystemClock.elapsedRealtime()-scanStart);
         android.util.Log.i("MyleanScan",timings.toString());
-        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("timings",timings);
+        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("excluded",excluded).put("timings",timings);
     }
     boolean equal(Item a,Item b)throws Exception{
         if(!a.unchanged()||!b.unchanged())return false;

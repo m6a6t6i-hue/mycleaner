@@ -143,3 +143,7 @@ Cache prywatny, atomowy, do 50 000 rekordów / 32 MiB, rozmiar, ścieżka, dev/i
 
 ## 0.2.55 — skan przyrostowy Windows i mapa danych
 Windows: cache pełnych SHA-256 z identyfikatorem woluminu/pliku, rozmiarem, czasami utworzenia, zapisu i zmiany metadanych. Pełny skan omija cache. Ponowna enumeracja zawsze; usuwanie nadal otwiera uchwyty i sprawdza pełne hashe oraz tożsamość. Zapamiętanie ostatnio wybranego katalogu w dialogu. Mapa danych jako proporcjonalny treemap z przełączaniem katalogi/typy plików; pełny podgląd zrzutu zachowuje proporcje. Testy UI: aktualizacja starego selektora prostokątnego przycisku, nowy opis skanu, test miniatury/podglądu/niezależnej selekcji.
+
+
+## 0.2.56 — ochrona i obsługa skanowania
+Trwałe wykluczenia plików/katalogów, zapis po stronie natywnej i unieważnienie aktualnego skanu przy zmianie reguły. Oba skanery pomijają ścieżki, Android także galeria zrzutów i jej plan. Ochrona/wykluczenie z widoku szczegółów pliku, zarządzanie w ustawieniach, menu kontekstowe na PC, Ctrl+Alt+1–4. Etapy skanu, liczba potwierdzonych identycznych kopii i ich rozmiar (nie gwarantowany zysk), minimalizacja skanu Android do widoku tylko do odczytu pojemności i historii. Destrukcyjne akcje pozostają zablokowane podczas skanu. Wibracje, gesty, natywne ikony instalatorów i pełna animacja przepływu pozostają do dopracowania.

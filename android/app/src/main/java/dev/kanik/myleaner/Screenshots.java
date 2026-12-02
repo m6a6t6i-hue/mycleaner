@@ -33,9 +33,9 @@ final class Screenshots {
     }
     void checkCutoff(long cutoff)throws IOException{if(!supported())throw new IOException("Funkcja wymaga Androida 11 lub nowszego.");if(cutoff<=0||cutoff>System.currentTimeMillis())throw new IOException("Nieprawidłowa data.");}
     synchronized JSONObject list(long cutoff)throws Exception{
-        checkCutoff(cutoff);snapshot.clear();JSONArray rows=new JSONArray();
+        checkCutoff(cutoff);snapshot.clear();JSONArray rows=new JSONArray();ScanRules rules=ScanRules.load(c);
         try(Cursor x=c.getContentResolver().query(collection(),COLS,"is_trashed=0 AND is_pending=0 AND date_modified < ? AND (relative_path=? OR relative_path=?)",new String[]{Long.toString((cutoff+999)/1000),"Pictures/Screenshots/","DCIM/Screenshots/"},"date_modified ASC")){
-            if(x!=null)while(x.moveToNext()&&rows.length()<10000){Entry e=entry(x);if(e==null||e.time>=cutoff)continue;snapshot.put(e.id,e);rows.put(new JSONObject().put("id",e.id).put("name",e.name).put("size",e.size).put("time",e.time));}
+            if(x!=null)while(x.moveToNext()&&rows.length()<10000){Entry e=entry(x);if(e==null||e.time>=cutoff||rules.screenshot(e.path,e.name))continue;snapshot.put(e.id,e);rows.put(new JSONObject().put("id",e.id).put("name",e.name).put("size",e.size).put("time",e.time));}
         }
         return new JSONObject().put("rows",rows);
     }
@@ -68,9 +68,9 @@ final class Screenshots {
     }
     synchronized PendingIntent prepare(long cutoff,JSONArray ids)throws Exception{
         checkCutoff(cutoff);if(ids.length()<1||ids.length()>2000)throw new IOException("Zrzuty ekranu: wybierz maksymalnie 2000 plików jednocześnie.");
-        pending.clear();Set<String> seen=new HashSet<>();List<Uri> uris=new ArrayList<>();
+        pending.clear();Set<String> seen=new HashSet<>();List<Uri> uris=new ArrayList<>();ScanRules rules=ScanRules.load(c);
         for(int i=0;i<ids.length();i++){
-            String id=ids.getString(i);Entry e=snapshot.get(id);if(e==null||e.time>=cutoff||!seen.add(id))throw new IOException("Nieaktualny wybór plików.");
+            String id=ids.getString(i);Entry e=snapshot.get(id);if(e==null||e.time>=cutoff||rules.screenshot(e.path,e.name)||!seen.add(id))throw new IOException("Nieaktualny wybór plików.");
             try(Cursor x=c.getContentResolver().query(e.uri,COLS,null,null,null)){
                 if(x==null||!x.moveToFirst()||!e.same(entry(x)))throw new IOException("Plik zmienił się od skanowania.");
             }
