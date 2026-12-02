@@ -70,9 +70,10 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
         direction = True
         upper, lower = scroll_window(nodes) if scroll else (0,0)
         for node in nodes:
-            if exact and label.casefold() not in [node.get("text","").casefold(),node.get("content-desc","").casefold()]:
+            labels=label if isinstance(label,tuple) else (label,)
+            if exact and not any(l.casefold() in [node.get("text","").casefold(),node.get("content-desc","").casefold()] for l in labels):
                 continue
-            if not exact and label.casefold() not in (node.get("text", "") + " " + node.get("content-desc", "")).casefold():
+            if not exact and not any(l.casefold() in (node.get("text", "") + " " + node.get("content-desc", "")).casefold() for l in labels):
                 continue
             if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") not in ("android.widget.Button","android.widget.CheckBox")):
                 # Ignore accessibility containers with all descendant text.
@@ -106,7 +107,7 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
     print(adb("shell","cat","/data/local/tmp/myleaner-ui.xml")[-7000:])
     print(adb("logcat","-d","-s","MyleanVault:*","MyleanOperations:*","AndroidRuntime:E")[-24000:])
     print(adb("logcat","-d","-t","600")[-12000:])
-    raise RuntimeError("Missing UI element: " + label)
+    raise RuntimeError("Missing UI element: " + str(label))
 
 # adbd can close the transport during a root restart, even after the
 # emulator runner reports boot complete. Retry setup, not test assertions.
@@ -185,7 +186,7 @@ find("UWAGA — RYZYKO TRWAŁEJ UTRATY DANYCH",exact=True)
 find("Przeczytałem ostrzeżenie i rozumiem ryzyko.",tap=True,exact=True,scroll=True)
 find("Akceptuję i kontynuuję",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Szybki skan",tap=True,exact=True)
+find("Rozpocznij skanowanie",tap=True,exact=True)
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
         break
@@ -309,7 +310,7 @@ with tempfile.TemporaryDirectory() as folder:
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-old.crdownload")
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-keep.tmp")
 find("Wróć",tap=True,exact=True)
-find("Szybki skan",tap=True)
+find(("Skan przyrostowy","Rozpocznij skanowanie"),tap=True,exact=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
 find("Usuń qa-old.crdownload",exact=True,scroll=True)
 tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
@@ -352,7 +353,7 @@ for path in [oldpath,trashpath]:
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Szybki skan")
+find(("Skan przyrostowy","Rozpocznij skanowanie"),exact=True)
 print("Default cleanup deleted old version and trash, retained latest and reset results.")
 
 # Recovery is independent of cleanup and preserves sources.

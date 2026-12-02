@@ -72,6 +72,7 @@ public final class Main extends Activity {
                         case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
                         case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
                         case "historyGet": reply(n,getPreferences(0).getString("operationHistory","[]"),null);break;
+                        case "scanCacheStatus":reply(n,new JSONObject().put("available",new ScanCache(getCacheDir(),false).available()),null);break;
                         case "scanRulesGet":reply(n,getPreferences(0).getString("scanRules","[]"),null);break;
                         case "scanRulesSet":{String json=a.getString(0);new ScanRules(json);if(!getPreferences(0).edit().putString("scanRules",json).commit())throw new IOException("Nie zapisano wykluczeń.");OperationService.clearScan();reply(n,true,null);break;}
                         case "historySet": {String value=a.getString(0);if(value.length()>32768||new JSONArray(value).length()>50)throw new IOException("Nieprawidłowa historia.");if(!getPreferences(0).edit().putString("operationHistory",value).commit())throw new IOException("Nie zapisano historii.");reply(n,true,null);break;}

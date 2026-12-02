@@ -147,3 +147,7 @@ Windows: cache pełnych SHA-256 z identyfikatorem woluminu/pliku, rozmiarem, cza
 
 ## 0.2.56 — ochrona i obsługa skanowania
 Trwałe wykluczenia plików/katalogów, zapis po stronie natywnej i unieważnienie aktualnego skanu przy zmianie reguły. Oba skanery pomijają ścieżki, Android także galeria zrzutów i jej plan. Ochrona/wykluczenie z widoku szczegółów pliku, zarządzanie w ustawieniach, menu kontekstowe na PC, Ctrl+Alt+1–4. Etapy skanu, liczba potwierdzonych identycznych kopii i ich rozmiar (nie gwarantowany zysk), minimalizacja skanu Android do widoku tylko do odczytu pojemności i historii. Destrukcyjne akcje pozostają zablokowane podczas skanu. Wibracje, gesty, natywne ikony instalatorów i pełna animacja przepływu pozostają do dopracowania.
+
+
+## 0.2.57 — uczciwy wybór trybu skanowania
+Bez poprawnych rekordów cache jeden przycisk skanu, nie obietnica szybkiego działania. Dostępny cache odblokowuje skan przyrostowy i pełny. Windows sprawdza ostatni katalog, silnik ponownie sprawdza wybrany katalog. Android i Windows zgłaszają tryb pełny przy braku użytecznego cache. Zmiany plików nadal mogą wymagać pełnego odczytu. Testy obu stanów UI i smoke pierwszego uruchomienia.

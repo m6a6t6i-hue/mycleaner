@@ -100,7 +100,7 @@ class Files
     public object Scan(string folder,bool full=false,string rulesJson="[]") {
         var clock=System.Diagnostics.Stopwatch.StartNew();
         root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0,excluded=0;long hashedBytes=0;var rules=new WindowsScanRules(rulesJson);
-        var cache=new WindowsScanCache(root,full);
+        var cache=new WindowsScanCache(root,full);full=full||!cache.Available(root);
         var dirs=new Stack<string>(); dirs.Push(root);
         bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
         while(dirs.Count>0) {
@@ -279,6 +279,7 @@ class Window:Form
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
                 else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
                 else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
+                else if(op=="scanCacheStatus"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");string last=key?.GetValue("LastScanFolder") as string??"";result=await Task.Run(()=>new {available=new WindowsScanCache(last,false).Available(last)});}
                 else if(op=="scanRulesGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("ScanRules") as string??"[]";}
                 else if(op=="scanRulesSet"){new WindowsScanRules(args[0]);using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("ScanRules",args[0]);files.ResetScan();cleanup.Reset();result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}

@@ -21,6 +21,12 @@ sealed class WindowsScanCache
             foreach(var pair in data)if(pair.Value!=null&&pair.Value.Identity!=null&&pair.Value.Hash!=null&&pair.Value.Hash.Length==64&&pair.Value.Hash.All(Uri.IsHexDigit))previous[pair.Key]=pair.Value;
         }catch{previous.Clear();}
     }
+    public bool Available(string root){
+        if(string.IsNullOrWhiteSpace(root)||!Directory.Exists(root))return false;
+        string prefix=Path.TrimEndingDirectorySeparator(Path.GetFullPath(root))+Path.DirectorySeparatorChar;
+        if(prefix.Length>=2&&prefix[^2]==Path.DirectorySeparatorChar)prefix=prefix[..^1];
+        return previous.Any(p=>p.Value.Identity.change>0&&p.Key.StartsWith(prefix,StringComparison.OrdinalIgnoreCase));
+    }
     public string? Match(string path,Native.Identity identity)=>identity.change>0&&previous.TryGetValue(path,out var entry)&&entry.Identity==identity?entry.Hash:null;
     public void Add(string path,Native.Identity identity,string hash){if(next.Count<Limit&&identity.change>0)next[path]=new(identity,hash);}
     public void Save()

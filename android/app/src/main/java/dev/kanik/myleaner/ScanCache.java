@@ -25,6 +25,7 @@ final class ScanCache {
             }
         }catch(Exception ex){entries.clear();}
     }
+    boolean available(){for(JSONObject o:entries.values())if(value(o,"digest")!=null||value(o,"sample")!=null)return true;return false;}
     JSONObject match(DeviceScan.Item item){
         if(!DeviceScan.Item.regular(item.identity))return null;
         JSONObject o=entries.get(item.path.getAbsolutePath());if(o==null)return null;
