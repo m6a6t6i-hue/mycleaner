@@ -115,7 +115,7 @@ def generate():
   result[name]={'motion':uri(motion),'still':uri(still)}
  return result
 if __name__=='__main__':
- path=pathlib.Path(__file__).with_name('index.html');html=path.read_text(encoding='utf-8')
+ html_path=pathlib.Path(__file__).with_name('index.html');html=html_path.read_text(encoding='utf-8')
  html,n=re.subn(r'/\* VECTOR_ASSETS_BEGIN \*/.*?/\* VECTOR_ASSETS_END \*/',lambda _: '/* VECTOR_ASSETS_BEGIN */'+json.dumps(generate(),separators=(',',':'))+'/* VECTOR_ASSETS_END */',html,flags=re.S)
  if n!=1:raise RuntimeError('Missing unique vector asset marker')
- path.write_text(html,encoding='utf-8');print('Embedded six SVG animations; reduced-motion stills included.')
+ html_path.write_text(html,encoding='utf-8');print('Embedded six SVG animations; reduced-motion stills included.')
