@@ -95,7 +95,7 @@ public final class OperationService extends Service {
         try{
             if(j.kind.equals("benchmark")){j.result=BenchmarkEngine.run(this,j.args.getInt(0),j.stop,p->publish(j,p));history("benchmark",j.result.optLong("written"),1,j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
             else if(j.kind.equals("scan"))j.result=scan(j);
-            else if(j.kind.equals("cleanup")){try{recovery.reset();imageRecovery.reset();j.result=cleanup(j);}finally{clearScan();}}
+            else if(j.kind.equals("cleanup")){try{recovery.reset();imageRecovery.reset();j.result=cleanup(j);JSONObject r=j.result;int processed=r.optInt("copies")+r.optInt("versions")+r.optInt("moved")+r.optInt("trash")+r.optInt("temporary");history("cleanup",r.optLong("bytes"),processed,j.stop.get()?"cancelled":r.optBoolean("partial")||r.optInt("skipped")>0?"partial":"ok");}catch(Exception ex){history("cleanup",0,0,j.stop.get()?"cancelled":"partial");throw ex;}finally{clearScan();}}
             else if(j.kind.equals("recoveryImageScan"))j.result=imageRecovery.scan(android.net.Uri.parse(j.args.getString(0)),j.stop,p->publish(j,p));
             else if(j.kind.equals("recoveryImageCopy")){j.result=imageRecovery.copy(android.net.Uri.parse(j.args.getString(0)),j.args.getJSONArray(1),j.stop,p->publish(j,p));history("recovery",j.result.optLong("bytes"),j.result.optInt("complete"),j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
             else if(j.kind.equals("recoveryScan"))j.result=recovery.scan(j.stop,p->publish(j,p));

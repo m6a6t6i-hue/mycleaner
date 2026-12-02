@@ -143,3 +143,10 @@ assert.equal(context.canQueueVersion({...safeOld,versionNumber:'2'},safeNew),fal
 const largeCopies=Array.from({length:12000},(_,i)=>f(String(i),i?'Download/folder-'+i+'/asset (1).zip':'Download/asset.zip',100,1));
 assert.equal(context.duplicateChoice(largeCopies).keeper.id,'0');
 assert.equal(context.duplicateChoice(largeCopies,'10').keeper.id,'10');
+
+const now=1700000000000,day=86400000;
+assert.equal(context.cleanupFreshness([],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'}],now).fresh,true);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-7*day,status:'ok'}],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'},{kind:'cleanup',at:now,status:'partial'}],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'scan',at:now,status:'ok'}],now).fresh,false);
