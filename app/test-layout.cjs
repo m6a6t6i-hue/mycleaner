@@ -49,7 +49,12 @@ const {chromium}=require('playwright-core');
     const separate=await page.evaluate(()=>document.querySelector('main').getBoundingClientRect().bottom<=document.querySelector('body>.sticky-actions').getBoundingClientRect().top+1);
     assert.ok(separate,'mobile cleanup footer must not overlay scrolling content');
   }
-  assert.equal(await page.locator('.section-toggle').count(),4);assert.equal(await page.locator('.cleanup-chart span').count(),2);
+  assert.equal(await page.locator('.section-toggle').count(),4);
+  assert.equal(await page.locator('.result-total .cleanup-chart').count(),0,'Unlabelled cleanup chart must not return');
+  assert.equal(await page.locator('[data-section=copies] .gain b').textContent(),'3,4 MB');
+  assert.equal(await page.locator('[data-section=trash] .gain b').textContent(),'2 KB');
+  assert.equal(await page.locator('[data-section=trash] .gain small').textContent(),'do odzyskania');
+  assert.equal(await page.locator('.result-total h2').textContent(),'3,4 MB');
   await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kopie',exact:true}).uncheck();
   await page.waitForFunction(()=>document.querySelector('.result-total h2')?.textContent==='2 KB');
   assert.equal(await page.evaluate(()=>androidCopyPlan(cleanupEstimates(families,duplicates,trashRows)).length),0);
