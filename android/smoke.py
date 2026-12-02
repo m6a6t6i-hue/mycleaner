@@ -392,6 +392,32 @@ assert len(recovered)==1,recovered
 assert adb("shell","sha256sum",recovered[0]).split()[0]==hashlib.sha256(b"Recovery source fixture").hexdigest()
 print("Recovery copied surviving trash data without modifying the source.")
 
+# A valid PNG is embedded in a cache container with an unrelated prefix/suffix.
+# The deep search must extract the image, never modify the original container.
+with tempfile.TemporaryDirectory() as folder:
+    def png_chunk(tag,data):
+        return struct.pack(">I",len(data))+tag+data+struct.pack(">I",zlib.crc32(tag+data))
+    embedded=b"\x89PNG\r\n\x1a\n"+png_chunk(b"IHDR",struct.pack(">IIBBBBB",3,2,8,2,0,0,0))+png_chunk(b"IDAT",zlib.compress((b"\x00"+b"\x29\x47\x93"*3)*2))+png_chunk(b"IEND",b"")
+    container=b"synthetic cache record\x00"+embedded+b"\x00trailing data"
+    fixture=Path(folder)/"qa-embedded.cache"
+    fixture.write_bytes(container)
+    adb("push",str(fixture),"/data/media/0/Download/qa-embedded.cache")
+    recovered_hash=hashlib.sha256(embedded).hexdigest()
+    recovered_name="Mylean_"+recovered_hash[:12]+".png"
+find("Gotowe",tap=True,exact=True,scroll=True)
+find("Odzyskiwanie plików",tap=True,exact=True,scroll=True)
+find("Szukaj pozostałości",tap=True,exact=True,scroll=True)
+find(recovered_name,scroll=True,exact=True)
+find("Wybierz "+recovered_name,tap=True,scroll=True,exact=True)
+find("Odzyskaj wybrane (1)",tap=True,scroll=True)
+find("Zapisz kopie",tap=True,scroll=True)
+find("Odzyskiwanie zakończone",scroll=True)
+assert adb("shell","sha256sum","/data/media/0/Download/qa-embedded.cache").split()[0]==hashlib.sha256(container).hexdigest()
+results=adb("shell","sh","-c","'find /data/media/0/Download/Mylean-Recovered-* -type f -name \"*"+recovered_name+"\"'").strip().splitlines()
+assert len(results)==1,results
+assert adb("shell","sha256sum",results[0]).split()[0]==recovered_hash
+print("Embedded PNG recovered byte-for-byte; source cache remains unchanged.")
+
 # Test actual internal storage benchmark through the foreground service.
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Stan dysku",tap=True,exact=True,scroll=True)
