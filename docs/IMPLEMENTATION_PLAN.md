@@ -151,3 +151,7 @@ Trwałe wykluczenia plików/katalogów, zapis po stronie natywnej i unieważnien
 
 ## 0.2.57 — uczciwy wybór trybu skanowania
 Bez poprawnych rekordów cache jeden przycisk skanu, nie obietnica szybkiego działania. Dostępny cache odblokowuje skan przyrostowy i pełny. Windows sprawdza ostatni katalog, silnik ponownie sprawdza wybrany katalog. Android i Windows zgłaszają tryb pełny przy braku użytecznego cache. Zmiany plików nadal mogą wymagać pełnego odczytu. Testy obu stanów UI i smoke pierwszego uruchomienia.
+
+
+## 0.2.58 — język i ergonomia
+UI PL/EN: Skanuj / Skanuj od nowa (druga opcja tylko po potwierdzeniu cache), mniej powtarzanych danych na ekranie postępu, ścieżka i szczegóły etapów pod rozwijanym panelem, prosty wynik planu, szczegóły czasu skanu schowane. Galeria: wybór wieku (1/3/6/12 miesięcy lub data), wyraźna data graniczna, wybór do kosza również w podglądzie, liczba zaznaczonych na przycisku, ostrzeżenie o koszu w potwierdzeniu. Skrócone komunikaty wersji, stanu dysku, odzyskiwania i nadpisywania. Zachowane potwierdzenia i zasady bezpieczeństwa. Testy obu stanów cache i filtra galerii.

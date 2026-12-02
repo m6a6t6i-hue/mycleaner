@@ -310,7 +310,7 @@ with tempfile.TemporaryDirectory() as folder:
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-old.crdownload")
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-keep.tmp")
 find("Wróć",tap=True,exact=True)
-find(("Skan przyrostowy","Rozpocznij skanowanie"),tap=True,exact=True)
+find(("Skanuj","Rozpocznij skanowanie"),tap=True,exact=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
 find("Usuń qa-old.crdownload",exact=True,scroll=True)
 tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
@@ -353,7 +353,7 @@ for path in [oldpath,trashpath]:
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find(("Skan przyrostowy","Rozpocznij skanowanie"),exact=True)
+find(("Skanuj","Rozpocznij skanowanie"),exact=True)
 print("Default cleanup deleted old version and trash, retained latest and reset results.")
 
 # Recovery is independent of cleanup and preserves sources.
