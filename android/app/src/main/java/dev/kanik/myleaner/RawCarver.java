@@ -163,11 +163,43 @@ final class RawCarver {
         List<Box> md=children(r,mdia);Box minf=unique(md,"minf");if(unique(md,"mdhd")==null||unique(md,"hdlr")==null||minf==null)return false;
         Box table=unique(children(r,minf),"stbl");if(table==null)return false;
         List<Box> st=children(r,table);Box offsets=unique(st,"stco"),wide=unique(st,"co64");if((offsets==null)==(wide==null))return false;
-        if(unique(st,"stsd")==null||unique(st,"stsc")==null||unique(st,"stts")==null||(unique(st,"stsz")==null&&unique(st,"stz2")==null))return false;
+        Box descriptions=unique(st,"stsd"),mapping=unique(st,"stsc"),timing=unique(st,"stts"),sizes=unique(st,"stsz");
+        // Compact-size tables (stz2) are deliberately not supported yet.
+        if(descriptions==null||mapping==null||timing==null||sizes==null)return false;
+        if(descriptions.end-descriptions.data<8||r.be(descriptions.data)!=0)return false;
+        long descCount=r.be(descriptions.data+4),descAt=descriptions.data+8;
+        if(descCount<1||descCount>1024)return false;
+        for(long j=0;j<descCount;j++){Box entry=box(r,descAt,descriptions.end);if(entry==null||entry.end-entry.data<8)return false;descAt=entry.end;}
+        if(descAt!=descriptions.end)return false;
+        if(sizes.end-sizes.data<12||r.be(sizes.data)!=0)return false;
+        long fixed=r.be(sizes.data+4),samples=r.be(sizes.data+8);
+        if(samples<1||samples>1000000||sizes.end-sizes.data!=12+(fixed==0?samples*4:0))return false;
+        if(timing.end-timing.data<8||r.be(timing.data)!=0)return false;
+        long times=r.be(timing.data+4),timed=0;
+        if(times<1||times>samples||timing.end-timing.data!=8+times*8)return false;
+        for(long j=0;j<times;j++){if((j&1023)==0)r.check();long n=r.be(timing.data+8+j*8);if(n==0||n>samples-timed)return false;timed+=n;}
+        if(timed!=samples)return false;
         Box b=offsets!=null?offsets:wide;int stride=offsets!=null?4:8;
         if(b.end-b.data<8||r.be(b.data)!=0)return false;long count=r.be(b.data+4);
-        if(count<1||count>1000000||b.end-b.data!=8+count*stride)return false;
-        for(long j=0;j<count;j++){if((j&1023)==0)r.check();long at=b.data+8+j*stride;if(stride==8&&r.be(at)!=0)return false;long offset=r.be(at+stride-4);if(offset>MAX_FILE)return false;long absolute=origin+offset;boolean valid=false;for(Box m:media)if(absolute>=m.data&&absolute<m.end){valid=true;break;}if(!valid)return false;}
+        if(count<1||count>samples||b.end-b.data!=8+count*stride)return false;
+        if(mapping.end-mapping.data<8||r.be(mapping.data)!=0)return false;
+        long maps=r.be(mapping.data+4);
+        if(maps<1||maps>count||mapping.end-mapping.data!=8+maps*12)return false;
+        long previous=0;
+        for(long j=0;j<maps;j++){if((j&1023)==0)r.check();long at=mapping.data+8+j*12,first=r.be(at),n=r.be(at+4),d=r.be(at+8);
+            if((j==0&&first!=1)||first<=previous||first>count||n<1||n>samples||d<1||d>descCount)return false;previous=first;}
+        long mapIndex=0,used=0;
+        for(long j=0;j<count;j++){
+            if((j&1023)==0)r.check();
+            if(mapIndex+1<maps&&r.be(mapping.data+8+(mapIndex+1)*12)==j+1)mapIndex++;
+            long perChunk=r.be(mapping.data+12+mapIndex*12);if(perChunk>samples-used)return false;
+            long length=0;
+            if(fixed!=0){if(fixed>MAX_FILE/perChunk)return false;length=fixed*perChunk;used+=perChunk;}
+            else for(long k=0;k<perChunk;k++){if((used&1023)==0)r.check();long n=r.be(sizes.data+12+used*4);if(n==0||n>MAX_FILE-length)return false;length+=n;used++;}
+            long at=b.data+8+j*stride;if(stride==8&&r.be(at)!=0)return false;long offset=r.be(at+stride-4);if(offset>MAX_FILE)return false;
+            long absolute=origin+offset;boolean valid=false;for(Box m:media)if(absolute>=m.data&&absolute<m.end&&length<=m.end-absolute){valid=true;break;}if(!valid)return false;
+        }
+        if(used!=samples)return false;
         return true;
     }
     // Only conservative, non-fragmented, self-contained files with explicit box sizes.
@@ -185,7 +217,7 @@ final class RawCarver {
             last=b.end;p=b.end;
         }
         if(boxes>4096||moov==null||media.isEmpty())return null;
-        List<Box> mv=children(r,moov);if(unique(mv,"mvhd")==null||unique(mv,"mvex")!=null)return null;
+        List<Box> mv=children(r,moov);if(unique(mv,"mvhd")==null)return null;for(Box b:mv)if(b.type.equals("mvex"))return null;
         int tracks=0;for(Box b:mv)if(b.type.equals("trak")){if(++tracks>64||!track(r,b,o,media))return null;}if(tracks==0)return null;
         return new Hit(o,last-o,major.equals("qt  ")?"mov":"mp4",r.hash(o,last-o));
     }
