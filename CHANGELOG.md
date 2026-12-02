@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+
+- Flat uniform borders including keep/decision cards; clear recovery amounts and compact trash list, largest first, with exact selection total.
+- All identical copies shown in the Copies section, including copies of versioned files; no hidden second list.
+
 ## 0.3.2
 
 - Android disk map starts at the real mounted volume root, showing DCIM, Download and Pictures immediately. Separate volume selection, compact parent navigation and unchanged original file paths.

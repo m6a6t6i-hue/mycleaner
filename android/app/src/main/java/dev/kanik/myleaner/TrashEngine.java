@@ -56,8 +56,10 @@ final class TrashEngine {
                 rows.putIfAbsent(path,new JSONObject().put("id","file:"+UUID.randomUUID()).put("name",f.getName()).put("path",path).put("size",item.size).put("time",item.time).put("deletable",true));
             }catch(IOException ignored){}
         }
-        for(JSONObject row:rows.values())trashSnapshot.put(row.getString("id"),row);
-        return new JSONObject().put("rows",new JSONArray(rows.values())).put("scope",queried?
+        List<JSONObject> ordered=new ArrayList<>(rows.values());
+        ordered.sort(Comparator.comparingLong((JSONObject row)->row.optLong("size")).reversed().thenComparing(row->row.optString("path")));
+        long totalBytes=0;for(JSONObject row:ordered){trashSnapshot.put(row.getString("id"),row);totalBytes+=row.getLong("size");}
+        return new JSONObject().put("rows",new JSONArray(ordered)).put("totalBytes",totalBytes).put("scope",queried?
             "Kosz pamięci głównej: dostępne pliki MediaStore i Android/.Trash. Prywatne kosze aplikacji mogą być niedostępne.":
             "Dostępny katalog Android/.Trash. Inne kosze mogą być niedostępne.");
     }
