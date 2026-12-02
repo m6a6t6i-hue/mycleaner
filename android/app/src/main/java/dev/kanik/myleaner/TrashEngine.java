@@ -12,6 +12,7 @@ final class TrashEngine {
     TrashEngine(Context c){context=c.getApplicationContext();}
     void reset(){trashSnapshot.clear();}
     private boolean trashLocation(File f,boolean vendor)throws IOException{
+        try{if(ScanRules.load(context).contains(f))return false;}catch(Exception ex){throw new IOException("Nie można sprawdzić wykluczeń.",ex);}
         File root=Environment.getExternalStorageDirectory().getCanonicalFile();
         String path=f.getAbsolutePath();
         if(!path.equals(f.getCanonicalPath())||!path.startsWith(root.getPath()+File.separator)||!f.isFile())return false;

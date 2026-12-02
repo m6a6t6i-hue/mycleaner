@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Flat borders and neutral scan completion with skipped-item counts; system locations excluded without treating them as failures.
+- Custom file/folder exclusions from Settings, including device browsing, manual paths and removal. Android trash respects the same rules.
+- Existing history remains readable; actual errors are distinct from successful scans with skips.
+
 ## 0.3.0 (development)
 
 - Non-debuggable signed Android release artifact; emulator smoke test runs the signed package when configured.

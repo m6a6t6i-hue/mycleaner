@@ -94,7 +94,7 @@ public final class OperationService extends Service {
     private void execute(Job j){
         try{
             if(j.kind.equals("benchmark")){j.result=BenchmarkEngine.run(this,j.args.getInt(0),j.stop,p->publish(j,p));history("benchmark",j.result.optLong("written"),1,j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
-            else if(j.kind.equals("scan"))j.result=scan(j);
+            else if(j.kind.equals("scan")){try{j.result=scan(j);}catch(Exception ex){history("scan",0,0,j.stop.get()?"cancelled":"error");throw ex;}}
             else if(j.kind.equals("cleanup")){try{recovery.reset();imageRecovery.reset();j.result=cleanup(j);JSONObject r=j.result;int processed=r.optInt("copies")+r.optInt("versions")+r.optInt("moved")+r.optInt("trash")+r.optInt("temporary");history("cleanup",r.optLong("bytes"),processed,j.stop.get()?"cancelled":r.optBoolean("partial")||r.optInt("skipped")>0?"partial":"ok");}catch(Exception ex){history("cleanup",0,0,j.stop.get()?"cancelled":"partial");throw ex;}finally{clearScan();}}
             else if(j.kind.equals("recoveryImageScan"))j.result=imageRecovery.scan(android.net.Uri.parse(j.args.getString(0)),j.stop,p->publish(j,p));
             else if(j.kind.equals("recoveryImageCopy")){j.result=imageRecovery.copy(android.net.Uri.parse(j.args.getString(0)),j.args.getJSONArray(1),j.stop,p->publish(j,p));history("recovery",j.result.optLong("bytes"),j.result.optInt("complete"),j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
@@ -128,10 +128,11 @@ public final class OperationService extends Service {
         DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),cache,ScanRules.load(this));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
         files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental");long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
-        history("scan",bytes,files.size(),result.optInt("skipped")>0?"partial":"ok");return result;
+        history("scan",bytes,files.size(),"ok",result.optInt("skipped"),result.optInt("excluded"));return result;
     }
-    private void history(String kind,long bytes,int count,String status){
-        try{SharedPreferences prefs=getSharedPreferences("Main",MODE_PRIVATE);JSONArray old=new JSONArray(prefs.getString("operationHistory","[]"));JSONArray next=new JSONArray().put(new JSONObject().put("kind",kind).put("at",System.currentTimeMillis()).put("bytes",bytes).put("count",count).put("status",status));for(int i=0;i<Math.min(49,old.length());i++)next.put(old.get(i));prefs.edit().putString("operationHistory",next.toString()).commit();}catch(Exception ex){android.util.Log.w("MyleanOperations","History",ex);}
+    private void history(String kind,long bytes,int count,String status){history(kind,bytes,count,status,0,0);}
+    private void history(String kind,long bytes,int count,String status,int skipped,int excluded){
+        try{SharedPreferences prefs=getSharedPreferences("Main",MODE_PRIVATE);JSONArray old=new JSONArray(prefs.getString("operationHistory","[]"));JSONArray next=new JSONArray().put(new JSONObject().put("kind",kind).put("at",System.currentTimeMillis()).put("bytes",bytes).put("count",count).put("status",status).put("skipped",skipped).put("excluded",excluded));for(int i=0;i<Math.min(49,old.length());i++)next.put(old.get(i));prefs.edit().putString("operationHistory",next.toString()).commit();}catch(Exception ex){android.util.Log.w("MyleanOperations","History",ex);}
     }
     private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
     private JSONObject cleanup(Job j)throws Exception{

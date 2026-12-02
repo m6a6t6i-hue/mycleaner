@@ -107,7 +107,7 @@ class Files
             var dir=dirs.Pop();
             try {
                 if(rules.Contains(dir)){excluded++;continue;}
-                if(Unsafe(dir)) {skipped++;continue;}
+                if(Unsafe(dir)) {excluded++;continue;}
                 if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {skipped++;continue;}
                 foreach(string p in Directory.GetFileSystemEntries(dir)) try {
                     if(rules.Contains(p)){excluded++;continue;}
@@ -286,6 +286,7 @@ class Window:Form
                 else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
                 else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
                 else if(op=="scanCacheStatus"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");string last=key?.GetValue("LastScanFolder") as string??"";result=await Task.Run(()=>new {available=new WindowsScanCache(last,false).Available(last)});}
+                else if(op=="scanRuleBrowse"){if(args[0]=="dir"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?dlg.SelectedPath:null;}else if(args[0]=="file"){using var dlg=new OpenFileDialog{CheckFileExists=true,Filter="All files|*.*"};result=dlg.ShowDialog(this)==DialogResult.OK?dlg.FileName:null;}else throw new IOException("Nieprawidłowy typ wykluczenia.");}
                 else if(op=="scanRulesGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("ScanRules") as string??"[]";}
                 else if(op=="scanRulesSet"){new WindowsScanRules(args[0]);using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("ScanRules",args[0]);files.ResetScan();cleanup.Reset();result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}

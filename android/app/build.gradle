@@ -25,7 +25,7 @@ android {
  }
  namespace 'dev.kanik.myleaner'
  compileSdk 35
- defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 63; versionName '0.3.0' }
+ defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 64; versionName '0.3.1' }
  buildTypes { release { debuggable false; minifyEnabled false } }
  sourceSets.main.assets.srcDirs = ['../../app']
 }

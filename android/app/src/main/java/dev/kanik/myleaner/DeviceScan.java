@@ -109,10 +109,10 @@ final class DeviceScan {
                 if(rules.contains(f)){excluded++;continue;}
                 StructStat stat;
                 try{stat=Os.lstat(f.getPath());}catch(Exception ex){skipped++;continue;}
-                if(OsConstants.S_ISLNK(stat.st_mode)){skipped++;continue;}
+                if(OsConstants.S_ISLNK(stat.st_mode)){excluded++;continue;}
                 if(OsConstants.S_ISDIR(stat.st_mode)){
                     String name=f.getName();File parent=f.getParentFile();
-                    if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){skipped++;continue;}
+                    if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){excluded++;continue;}
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(OsConstants.S_ISREG(stat.st_mode)&&f.canRead()){
                     if(!directoryChecked){directoryChecked=true;try{VersionVault.validateScanDirectory(dir);safeDirectory=true;writableDirectory=dir.canWrite();}catch(Exception ignored){}}

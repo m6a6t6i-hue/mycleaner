@@ -83,6 +83,7 @@ public final class Main extends Activity {
                         case "historyGet": reply(n,getPreferences(0).getString("operationHistory","[]"),null);break;
                         case "scanCacheStatus":reply(n,new JSONObject().put("available",new ScanCache(getCacheDir(),false).available()),null);break;
                         case "scanRulesGet":reply(n,getPreferences(0).getString("scanRules","[]"),null);break;
+                        case "scanRuleBrowse":reply(n,ScanRules.browse(Main.this,a.optString(0),a.optString(1)),null);break;
                         case "scanRulesSet":{String json=a.getString(0);new ScanRules(json);if(!getPreferences(0).edit().putString("scanRules",json).commit())throw new IOException("Nie zapisano wykluczeń.");OperationService.clearScan();reply(n,true,null);break;}
                         case "historySet": {String value=a.getString(0);if(value.length()>32768||new JSONArray(value).length()>50)throw new IOException("Nieprawidłowa historia.");if(!getPreferences(0).edit().putString("operationHistory",value).commit())throw new IOException("Nie zapisano historii.");reply(n,true,null);break;}
                         case "diskHealth": reply(n,DiskHealth.read(Main.this),null);break;
