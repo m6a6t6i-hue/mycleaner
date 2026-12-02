@@ -84,7 +84,8 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False, editable=False
                 continue
             a,b,c,d = map(int,bounds)
             if c <= a or d <= b:
-                clipped = True
+                # Offscreen WebView nodes have zero bounds: their direction is unknown.
+                # Use the bounded down/up search below, not an endless downward swipe.
                 continue
             # A clipped accessibility node may still have nonzero bounds.
             # Scroll it fully into the actual content area before tapping.
@@ -231,16 +232,10 @@ find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wróć",tap=True,exact=True)
 # Use the new main-menu tile directly instead of swiping to a legacy result tile.
 find("Stan dysku",tap=True,exact=True,scroll=True)
-previous_query = "Wyszukaj największe pliki"
+# Expand the actual file list and exercise native preview through file details.
+# Android WebView does not expose the HTML search placeholder to uiautomator.
+find("Pokaż więcej plików",tap=True,scroll=True)
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
-    find(("Wyszukaj największe pliki",previous_query),tap=True,scroll=True,editable=True)
-    adb("shell","input","keycombination","113","29")
-    adb("shell","input","keyevent","KEYCODE_DEL")
-    adb("shell","input","text",filename)
-    previous_query = filename
-    keyboard = adb("shell","dumpsys","input_method")
-    if "mInputShown=true" in keyboard or "mIsInputViewShown=true" in keyboard:
-        adb("shell","input","keyevent","KEYCODE_BACK")
     find("Szczegóły pliku: "+filename,tap=True,exact=True,scroll=True)
     find("Podgląd "+filename,tap=True,exact=True,scroll=True)
     find(expected)
