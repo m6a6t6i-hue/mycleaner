@@ -138,3 +138,8 @@ assert.equal(context.canQueueVersion(safeOld,safeNew),true);
 assert.equal(context.canQueueVersion({...safeOld,versionKey:'other'},safeNew),false);
 assert.equal(context.canQueueVersion({...safeOld,cleanupEligible:false},safeNew),false);
 assert.equal(context.canQueueVersion({...safeOld,versionNumber:'2'},safeNew),false);
+
+// Large duplicate groups use one filename parse per item and a linear keeper selection.
+const largeCopies=Array.from({length:12000},(_,i)=>f(String(i),'Download/asset'+(i?' ('+i+')':'')+'.zip',100,1));
+assert.equal(context.duplicateChoice(largeCopies).keeper.id,'0');
+assert.equal(context.duplicateChoice(largeCopies,'10').keeper.id,'10');

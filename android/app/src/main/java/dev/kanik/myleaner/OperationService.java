@@ -14,6 +14,9 @@ public final class OperationService extends Service {
     private static final String CHANNEL="mylean_operations", ACTION_STOP="dev.kanik.myleaner.STOP";
     private static final int NOTICE=41;
     static volatile List<DeviceScan.Item> files=Collections.emptyList();
+    private static volatile String scanId;
+    static void requireScan(String id)throws IOException{if(id==null||!id.equals(scanId))throw new IOException("Nieaktualne wyniki skanowania. Wykonaj nowy skan.");}
+    private static void clearScan(){scanId=null;files=Collections.emptyList();vault.reset();trash.reset();}
     static final VersionVault vault=new VersionVault();
     static WipeEngine wipe;
     static TrashEngine trash;
@@ -46,6 +49,7 @@ public final class OperationService extends Service {
         if(busy()||localLease)throw new IOException("Inna operacja już trwa.");
         if(!Arrays.asList("scan","cleanup","wipe","recoveryScan","recoveryCopy","recoveryImageScan","recoveryImageCopy","benchmark").contains(kind))throw new IOException("Nieznana operacja.");
         if(!kind.equals("wipe")&&!kind.equals("benchmark")&&!kind.startsWith("recoveryImage")&&!allowed(c))throw new IOException("Brak dostępu do plików.");
+        if(kind.equals("cleanup"))requireScan(args.optString(4,null));
         Job previous=job,j=new Job(kind,args);job=j;
         try{c.startForegroundService(new Intent(c,OperationService.class));}
         catch(RuntimeException ex){job=previous;throw ex;}
@@ -91,7 +95,7 @@ public final class OperationService extends Service {
         try{
             if(j.kind.equals("benchmark")){j.result=BenchmarkEngine.run(this,j.args.getInt(0),j.stop,p->publish(j,p));history("benchmark",j.result.optLong("written"),1,j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
             else if(j.kind.equals("scan"))j.result=scan(j);
-            else if(j.kind.equals("cleanup")){recovery.reset();imageRecovery.reset();j.result=cleanup(j);}
+            else if(j.kind.equals("cleanup")){try{recovery.reset();imageRecovery.reset();j.result=cleanup(j);}finally{clearScan();}}
             else if(j.kind.equals("recoveryImageScan"))j.result=imageRecovery.scan(android.net.Uri.parse(j.args.getString(0)),j.stop,p->publish(j,p));
             else if(j.kind.equals("recoveryImageCopy")){j.result=imageRecovery.copy(android.net.Uri.parse(j.args.getString(0)),j.args.getJSONArray(1),j.stop,p->publish(j,p));history("recovery",j.result.optLong("bytes"),j.result.optInt("complete"),j.stop.get()?"cancelled":j.result.optBoolean("partial")?"partial":"ok");}
             else if(j.kind.equals("recoveryScan"))j.result=recovery.scan(j.stop,p->publish(j,p));
@@ -114,14 +118,14 @@ public final class OperationService extends Service {
         }
     }
     private JSONObject scan(Job j)throws Exception{
-        files=Collections.emptyList();vault.reset();trash.reset();
+        clearScan();
         List<File> roots=new ArrayList<>();
         if(Build.VERSION.SDK_INT>=30){for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){File root=v.getDirectory();if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState())))roots.add(root);}}
         else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null)roots.add(root);}}
         if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
         DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
-        files=scan.items;long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
+        files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId);long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
         history("scan",bytes,files.size(),result.optInt("skipped")>0?"partial":"ok");return result;
     }
     private void history(String kind,long bytes,int count,String status){
@@ -129,6 +133,7 @@ public final class OperationService extends Service {
     }
     private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
     private JSONObject cleanup(Job j)throws Exception{
+        requireScan(j.args.optString(4,null));
         JSONArray copies=j.args.getJSONArray(0),versions=j.args.getJSONArray(1),bin=j.args.getJSONArray(2),temporary=j.args.optJSONArray(3);if(temporary==null)temporary=new JSONArray();
         int total=copies.length()+versions.length()+bin.length()+temporary.length();if(total<1||total>30000||copies.length()>10000)throw new IOException("Nieprawidłowa liczba operacji.");
         if(!allowed(this))throw new IOException("Brak dostępu.");
@@ -172,7 +177,6 @@ public final class OperationService extends Service {
             cleanupProgress(j,++done,total,"Pliki tymczasowe · "+done+" / "+total,copyBytes+versionBytes+trashBytes+tempBytes);
         }
         if(temporary.length()>0)history("temporary",tempBytes,tempCount,j.stop.get()?"cancelled":tempCount<temporary.length()?"partial":"ok");
-        files=Collections.emptyList();vault.reset();trash.reset();
         return new JSONObject().put("bytes",copyBytes+versionBytes+trashBytes+tempBytes).put("freeBefore",before).put("freeAfter",disk.getUsableSpace()).put("copies",copyCount).put("copyTotal",copies.length()).put("versions",deleted).put("versionTotal",versions.length()-moveTotal).put("moved",moved).put("moveTotal",moveTotal).put("trash",trashCount).put("trashTotal",bin.length()).put("temporary",tempCount).put("temporaryTotal",temporary.length()).put("skipped",total-copyCount-deleted-moved-trashCount-tempCount).put("failed",failed).put("partial",failed.length()>0).put("cancelled",j.stop.get());
     }
     @Override public void onDestroy(){if(wake!=null&&wake.isHeld())wake.release();super.onDestroy();}

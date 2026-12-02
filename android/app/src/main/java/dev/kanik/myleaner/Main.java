@@ -87,7 +87,7 @@ public final class Main extends Activity {
                                 reply(n,java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(data,0,count)).toString(),null);
                             } break;
                         case "page":{
-                            int from=a.getInt(0);JSONArray page=new JSONArray();
+                            OperationService.requireScan(a.optString(1,null));int from=a.getInt(0);if(from<0||from>=OperationService.files.size()||from%256!=0)throw new IOException("Nieaktualne wyniki skanowania. Wykonaj nowy skan.");JSONArray page=new JSONArray();
                             for(int i=from;i<OperationService.files.size()&&i<from+256;i++)page.put(OperationService.files.get(i).json(i));
                             reply(n,page,null);break;
                         }
