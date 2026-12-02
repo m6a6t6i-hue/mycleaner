@@ -69,11 +69,27 @@ jobs:
               }
             }
           }
+      - name: Build Windows installer and verify automatic engine installation
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress; if ($LASTEXITCODE -ne 0) { throw 'Inno Setup install failed' } }
+          $version = [regex]::Match((Get-Content windows/Myleaner.csproj -Raw), '<Version>([^<]+)</Version>').Groups[1].Value
+          & $iscc "/DMyVersion=$version" windows/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+          $dest = Join-Path $env:RUNNER_TEMP 'Mylean-installed'
+          $log = Join-Path $env:RUNNER_TEMP 'mylean-install.log'
+          $setup = Start-Process -FilePath '.\out\Myleaner-Setup.exe' -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=$dest","/LOG=$log") -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { Get-Content $log; throw "Installer failed: $($setup.ExitCode)" }
+          $test = Start-Process -FilePath (Join-Path $dest 'Myleaner.exe') -ArgumentList '--recovery-tools-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Recovery engines missing after installation' }
+          $test = Start-Process -FilePath (Join-Path $dest 'Myleaner.exe') -ArgumentList '--ui-test' -Wait -PassThru
+          if ($test.ExitCode -ne 0) { throw 'Installed application UI failed' }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Myleaner-Windows-x64
           path: |
-            out/Myleaner.exe
+            out/Myleaner-Setup.exe
             out/licenses/
   android:
     runs-on: ubuntu-latest
@@ -198,7 +214,7 @@ jobs:
           set -euo pipefail
           [[ "$MYLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
-          mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
+          mv builds/Myleaner-Windows-x64/Myleaner-Setup.exe Myleaner-Windows-x64.exe
           (cd builds/Myleaner-Windows-x64 && zip -r "$GITHUB_WORKSPACE/Myleaner-Licenses.zip" licenses)
           sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe Myleaner-Licenses.zip > SHA256SUMS.txt
-          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Mylean ${MYLEAN_VERSION} · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (non-debuggable release APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Mylean ${MYLEAN_VERSION} · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (non-debuggable release APK). Windows x64 installer downloads verified recovery components from their upstream publishers; internet access and WebView2 runtime required." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt

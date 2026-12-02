@@ -20,7 +20,7 @@ Preserve the actual license and notice files from the exact distributed NuGet
 runtime packs and WebView2 SDK alongside the Windows distribution. Do not
 replace those terms with the Myleaner MIT license.
 
-## Optional external recovery tools (not bundled)
+## External recovery tools (installed from upstream)
 
 - TestDisk / PhotoRec: GPL-2.0-or-later.
   https://www.cgsecurity.org/wiki/PhotoRec
@@ -30,12 +30,7 @@ replace those terms with the Myleaner MIT license.
   https://www.sleuthkit.org/sleuthkit/licenses.php
   https://github.com/sleuthkit/sleuthkit
 
-Myleaner invokes user-supplied fls.exe, icat.exe and photorec_win.exe as
-separate processes through their command-line interfaces. No source code or
-libraries from these projects are intentionally embedded or linked, and
-their executables are not shipped in current builds. Obtain them from their
-official upstream sources. Review license compatibility and redistribution
-obligations before any future bundling or direct library integration.
+Mylean's Windows installer downloads the complete official upstream archives (The Sleuth Kit 4.15.0 Windows binaries and TestDisk/PhotoRec 7.2 x64) directly from their publishers, verifies pinned SHA-256 values and installs them as separate command-line processes. The installer does not redistribute their executables, link their libraries or modify their code. Their original archive license files remain installed with them. Source code is available from the upstream projects linked above. Internet access is required during setup.
 
 ## Android and build tools
 

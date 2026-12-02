@@ -24,19 +24,9 @@ sealed class RecoveryEngine
     }
     readonly Dictionary<string,Candidate> candidates=new();
     static readonly Regex Entry=new(@"^r/[r-]\s+\*\s+(\d+(?:-\d+-\d+)?):\s+(.+)$",RegexOptions.CultureInvariant);
+    public RecoveryEngine(){string dir=Path.Combine(AppContext.BaseDirectory,"recovery");string tsk=Path.Combine(dir,"sleuthkit","sleuthkit-4.15.0-win32","bin");string photo=Path.Combine(dir,"photorec","testdisk-7.2","photorec_win.exe");if(File.Exists(Path.Combine(tsk,"fls.exe"))&&File.Exists(Path.Combine(tsk,"icat.exe")))toolDir=tsk;if(File.Exists(photo))photoExe=photo;}
     public bool Configured=>toolDir!=null&&File.Exists(Path.Combine(toolDir,"fls.exe"))&&File.Exists(Path.Combine(toolDir,"icat.exe"));
     public bool DeepConfigured=>photoExe!=null&&File.Exists(photoExe);
-    public void ConfigureDeep(string exe){
-        if(!Path.GetFileName(exe).Equals("photorec_win.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Wybierz photorec_win.exe z oficjalnej paczki TestDisk / PhotoRec.");
-        if(!File.Exists(exe))throw new IOException("Brak silnika PhotoRec.");
-        photoExe=Path.GetFullPath(exe);
-    }
-    public void Configure(string fls){
-        if(!Path.GetFileName(fls).Equals("fls.exe",StringComparison.OrdinalIgnoreCase))throw new IOException("Wybierz fls.exe z oficjalnej paczki The Sleuth Kit.");
-        var dir=Path.GetDirectoryName(Path.GetFullPath(fls))!;
-        if(!File.Exists(Path.Combine(dir,"icat.exe")))throw new IOException("W tym katalogu brakuje icat.exe.");
-        toolDir=dir;
-    }
     public object Drives()=>DriveInfo.GetDrives().Where(d=>d.IsReady&&(d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable)).Select(d=>new {id=d.Name,label=d.Name+" · "+d.DriveFormat,total=d.TotalSize}).ToArray();
     public void SelectDrive(string drive){
         if(!Regex.IsMatch(drive,@"^[A-Za-z]:\\$")||!DriveInfo.GetDrives().Any(d=>d.IsReady&&d.Name.Equals(drive,StringComparison.OrdinalIgnoreCase)&&(d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable)))throw new IOException("Nieprawidłowy wolumin.");
@@ -61,7 +51,7 @@ sealed class RecoveryEngine
         return new(m.Groups[1].Value,cols[0],size,"Niezweryfikowany");
     }
     Process Start(string tool,params string[] args){
-        if(!Configured||source==null)throw new IOException("Wybierz silnik i źródło.");
+        if(!Configured||source==null)throw new IOException("Niekompletna instalacja odzyskiwania lub brak źródła.");
         var psi=new ProcessStartInfo(Path.Combine(toolDir!,tool+".exe")){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=toolDir!};
         foreach(var arg in args)psi.ArgumentList.Add(arg);
         var p=new Process{StartInfo=psi};if(!p.Start())throw new IOException("Nie można uruchomić silnika.");return p;
@@ -124,7 +114,7 @@ sealed class RecoveryEngine
         return "partition_none,options,keep_corrupted_file_no,paranoid,fileopt,everything,disable,"+string.Join(",",formats.Select(x=>x+",enable"))+",wholespace,search";
     }
     public async Task<object> DeepRestore(string folder,string types,bool image,CancellationToken ct,Action<object> progress){
-        if(!DeepConfigured||source==null||sourceRoot==null||sourceDisks==null)throw new IOException("Wybierz silnik i źródło.");
+        if(!DeepConfigured||source==null||sourceRoot==null||sourceDisks==null)throw new IOException("Niekompletna instalacja odzyskiwania lub brak źródła.");
         var root=Path.GetPathRoot(Path.GetFullPath(folder));
         if(root==null||!Directory.Exists(folder)||!PhysicalDisks(sourceRoot).SetEquals(sourceDisks)||PhysicalDisks(root).Overlaps(sourceDisks))
             throw new IOException("Wybierz inny fizyczny nośnik. Nie można zapisywać na źródle.");
