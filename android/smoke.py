@@ -187,7 +187,7 @@ find("UWAGA — RYZYKO TRWAŁEJ UTRATY DANYCH",exact=True)
 find("Przeczytałem ostrzeżenie i rozumiem ryzyko.",tap=True,exact=True,scroll=True)
 find("Akceptuję i kontynuuję",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Rozpocznij skanowanie",tap=True,exact=True)
+# Home cleanup starts scanning directly; permission screen follows without a second click.
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
         break
@@ -273,7 +273,8 @@ else:
 assert "payload" in adb("shell","find","/data/data/"+PKG+"/files/quarantine","-name","payload")
 find("Gotowe",tap=True,exact=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Kwarantanna Mylean",tap=True)
+find("Wyniki skanowania",exact=True,scroll=True)
+find("Kwarantanna",tap=True,exact=True,scroll=True)
 find("qa-story-v1.txt",scroll=True)
 find("Przywróć",tap=True,exact=True,scroll=True)
 # A new file at the original path must never be overwritten.
@@ -355,8 +356,8 @@ for path in [oldpath,trashpath]:
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find(("Skanuj","Rozpocznij skanowanie"),exact=True)
-print("Default cleanup deleted old version and trash, retained latest and reset results.")
+find("Wyniki skanowania",exact=True,scroll=True)
+print("Default cleanup deleted old version and trash, retained latest; home started the next scan directly.")
 
 # Recovery is independent of cleanup and preserves sources.
 with tempfile.TemporaryDirectory() as folder:

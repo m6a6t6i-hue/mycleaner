@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.4
+
+- Main cleanup orb starts scanning immediately (Windows opens the folder selector); existing results reopen without discarding selections.
+- Rename disk cleaning to free-space overwrite throughout navigation, with a description of its actual purpose. Permanent deletion still requires confirmation.
+- Regression checks for direct scan invocation and both languages.
+
 ## 0.3.3
 
 - Flat uniform borders including keep/decision cards; clear recovery amounts and compact trash list, largest first, with exact selection total.
