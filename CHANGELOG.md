@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Shared neutral green visual system, flat circular cleanup action, compact home, desktop workspace and diagnostic-only device telemetry.
+- Single cleanup plan includes selected screenshots as a distinct move-to-trash stage after existing deletions; never counts screenshot bytes as freed space. Android confirmation remains mandatory. If interrupted, the screenshot stage is not replayed automatically.
+- Different file revisions require explicit per-file deletion or quarantine choices. Identical-copy checks and native safety checks retained.
+- Disk map prioritizes file types, with folder navigation available; visual regression checks updated.
+
 ## 0.4.3
 
 - Restore the circular green cleanup button in the main menu with a continuous breathing halo, rotating light ring, sheen sweep and press feedback. Preserve the hit target and reduced-motion accessibility.
