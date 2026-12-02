@@ -5,6 +5,9 @@ import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.SystemClock;
 import android.util.Base64;
+import android.system.Os;
+import android.system.OsConstants;
+import android.system.StructStat;
 import java.io.*;
 import java.nio.file.Files;
 import java.security.MessageDigest;
@@ -19,12 +22,32 @@ final class DeviceScan {
         int group=-1;
         String digest;
         JSONObject apk;
-        final boolean versionEligible;
+        final boolean versionEligible,cleanupEligible;
+        final StructStat identity;
         TemporaryEngine.Snapshot temporary;
-        Item(File file){path=file;size=file.length();time=file.lastModified();versionEligible=VersionVault.eligible(file);}
-        boolean unchanged(){return path.isFile()&&path.length()==size&&path.lastModified()==time;}
+        Item(File file){
+            path=file;size=file.length();time=file.lastModified();
+            StructStat s=null;try{s=Os.lstat(file.getPath());}catch(Exception ignored){}
+            identity=s;
+            boolean safe=false;try{VersionVault.validateLocation(file);safe=regular(s)&&s.st_size==size&&!TemporaryEngine.partialName(file);}catch(Exception ignored){}
+            cleanupEligible=safe;
+            versionEligible=safe&&VersionVault.eligible(file);
+        }
+        static boolean regular(StructStat s){return s!=null&&OsConstants.S_ISREG(s.st_mode)&&s.st_nlink==1;}
+        boolean unchanged(){try{StructStat s=Os.lstat(path.getPath());return regular(identity)&&regular(s)&&identity.st_dev==s.st_dev&&identity.st_ino==s.st_ino&&identity.st_ctime==s.st_ctime&&identity.st_mtime==s.st_mtime&&s.st_size==size&&path.lastModified()==time;}catch(Exception e){return false;}}
+        VersionSafety.Release release(){
+            if(!versionEligible)return null;
+            if(VersionVault.ext(path).equals("apk")){
+                if(apk==null)return null;
+                String id=apk.optString("id"),code=apk.optString("code"),abis=apk.optString("abis"),signer=apk.optString("signer");
+                if(id.isEmpty()||!code.matches("[0-9]+")||signer.isEmpty())return null;
+                return new VersionSafety.Release(path.getParent()+"|apk|"+id+"|"+abis+"|"+signer,code);
+            }
+            return VersionSafety.parse(path.getParent(),path.getName());
+        }
         JSONObject json(int i)throws JSONException{
-            return new JSONObject().put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
+            VersionSafety.Release release=release();
+            return new JSONObject().put("cleanupEligible",cleanupEligible).put("versionKey",release==null?JSONObject.NULL:release.key).put("versionNumber",release==null?JSONObject.NULL:release.number).put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
                 .put("apk",apk).put("temporaryEligible",temporary!=null).put("versionEligible",versionEligible).put("hash",digest).put("size",size).put("time",time).put("group",group);
         }
     }
@@ -38,7 +61,7 @@ final class DeviceScan {
     DeviceScan(PackageManager packages,Listener listener){this.packages=packages;this.listener=listener;}
     private JSONObject apkInfo(File file) throws JSONException {
         try {
-            PackageInfo info=packages.getPackageArchiveInfo(file.getPath(),0);
+            PackageInfo info=packages.getPackageArchiveInfo(file.getPath(),Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES);
             if(info==null||info.packageName==null)return null;
             long code=Build.VERSION.SDK_INT>=28?info.getLongVersionCode():info.versionCode;
             Set<String> abis=new TreeSet<>();
@@ -52,7 +75,10 @@ final class DeviceScan {
                     }
                 }
             }
-            return new JSONObject().put("id",info.packageName).put("code",Long.toString(code))
+            Set<String> signers=new TreeSet<>();
+            android.content.pm.Signature[] signatures=Build.VERSION.SDK_INT>=28?(info.signingInfo==null?null:info.signingInfo.getApkContentsSigners()):info.signatures;
+            if(signatures!=null)for(android.content.pm.Signature s:signatures)try{signers.add(Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(s.toByteArray()),Base64.NO_WRAP));}catch(java.security.NoSuchAlgorithmException ignored){}
+            return new JSONObject().put("signer",String.join(",",signers)).put("id",info.packageName).put("code",Long.toString(code))
                 .put("name",info.versionName).put("abis",String.join("+",abis));
         } catch(IOException|RuntimeException ignored){return null;}
     }

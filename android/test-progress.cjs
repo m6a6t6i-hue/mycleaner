@@ -132,3 +132,9 @@ assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,compl
 assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,completed:1,verified:1},100).read,0);
 assert.equal(context.wipeTileState({...tiles,verify:false,written:1000,completed:1},100).verified,0);
 assert.equal(context.wipeTileState({},100).written,0);
+
+const safeOld={id:'a',path:downloads+'Story-v1.txt',size:10,cleanupEligible:true,versionKey:'story',versionNumber:'1'},safeNew={...safeOld,id:'b',path:downloads+'Story-v2.txt',versionNumber:'2'};
+assert.equal(context.canQueueVersion(safeOld,safeNew),true);
+assert.equal(context.canQueueVersion({...safeOld,versionKey:'other'},safeNew),false);
+assert.equal(context.canQueueVersion({...safeOld,cleanupEligible:false},safeNew),false);
+assert.equal(context.canQueueVersion({...safeOld,versionNumber:'2'},safeNew),false);

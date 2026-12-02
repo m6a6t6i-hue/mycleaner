@@ -43,7 +43,7 @@ final class VersionVault {
             }
             StructStat after=Os.fstat(fd);
             if(total!=before.st_size||before.st_size!=after.st_size||before.st_mtime!=after.st_mtime||
-               before.st_ino!=after.st_ino||before.st_dev!=after.st_dev)
+               before.st_ino!=after.st_ino||before.st_dev!=after.st_dev||before.st_ctime!=after.st_ctime)
                 throw new IOException("Plik zmienił się podczas odczytu.");
             complete=true;
         }finally{
@@ -54,7 +54,7 @@ final class VersionVault {
         }
         StructStat current=Os.stat(f.getPath());
         if(current.st_dev!=before.st_dev||current.st_ino!=before.st_ino||current.st_size!=before.st_size||
-           current.st_mtime!=before.st_mtime)throw new IOException("Plik zmienił się po odczycie.");
+           current.st_mtime!=before.st_mtime||current.st_ctime!=before.st_ctime)throw new IOException("Plik zmienił się po odczycie.");
     }
     static String digest(File f)throws Exception{
         MessageDigest md=MessageDigest.getInstance("SHA-256");
@@ -64,7 +64,7 @@ final class VersionVault {
     static void validateLocation(File path)throws IOException{
         CleanupEngine.validatePath(path);
         for(File p=path.getParentFile();p!=null&&!p.equals(Environment.getExternalStorageDirectory().getCanonicalFile());p=p.getParentFile()){
-            for(String marker:Arrays.asList(".git","package.json","settings.gradle","settings.gradle.kts","pyproject.toml","ProjectSettings",".svn"))
+            for(String marker:Arrays.asList(".git","package.json","settings.gradle","settings.gradle.kts","pyproject.toml","ProjectSettings",".svn","Cargo.toml","CMakeLists.txt","go.mod","project.godot","pom.xml","build.gradle","build.gradle.kts"))
                 if(new File(p,marker).exists())throw new IOException("Chroniony katalog projektu.");
         }
     }
@@ -76,9 +76,7 @@ final class VersionVault {
         if(target==keep||target.size<=0||keep.size<=0||!FORMATS.contains(ext(target.path))||!ext(target.path).equals(ext(keep.path)))throw new IOException("Wybierz dwie różne wersje tego samego typu.");
         CleanupEngine.validatePath(target.path);CleanupEngine.validatePath(keep.path);
         validateLocation(target.path);validateLocation(keep.path);
-        if(ext(target.path).equals("apk")&&target.apk!=null&&keep.apk!=null&&
-           (!target.apk.optString("id").equals(keep.apk.optString("id"))||!target.apk.optString("abis").equals(keep.apk.optString("abis"))))
-            throw new IOException("Różne aplikacje lub architektury APK.");
+        if(!VersionSafety.pair(target.release(),keep.release()))throw new IOException("Brak potwierdzonej rodziny wersji.");
         if(!target.unchanged()||!keep.unchanged()||Files.isSameFile(target.path.toPath(),keep.path.toPath()))throw new IOException("Plik zmienił się od skanowania.");
     }
     String review(List<DeviceScan.Item> files,int a,int b)throws Exception{

@@ -135,6 +135,8 @@ public final class OperationService extends Service {
         for(int i=0;i<temporary.length();i++){int f=temporary.getInt(i);if(f<0||f>=files.size()||files.get(f).temporary==null||!targets.add(f))throw new IOException("Nieprawidłowy plan plików tymczasowych.");}
         for(int i=0;i<copies.length();i++)if(TemporaryEngine.partialName(files.get(copies.getJSONArray(i).getInt(1)).path))throw new IOException("Niedokończone pobranie nie może być zachowywaną kopią.");
         for(int k:versionKeepers)if(targets.contains(k))throw new IOException("Plan usuwa zachowywaną wersję.");
+        for(int i=0;i<copies.length();i++){JSONArray pair=copies.getJSONArray(i);DeviceScan.Item f=files.get(pair.getInt(0)),k=files.get(pair.getInt(1));if(!f.cleanupEligible||!k.cleanupEligible||!f.unchanged()||!k.unchanged())throw new IOException("Chroniony lub zmieniony plik.");}
+        for(int i=0;i<versions.length();i++){JSONArray pair=versions.getJSONArray(i);VersionVault.validatePair(files.get(pair.getInt(0)),files.get(pair.getInt(1)));}
         for(int i=0;i<bin.length();i++){String id=bin.getString(i);if(!trashIds.add(id)||!trash.trashSnapshot.containsKey(id))throw new IOException("Nieprawidłowy plan kosza.");}
         File disk=Environment.getExternalStorageDirectory();long before=disk.getUsableSpace(),copyBytes=0,versionBytes=0,trashBytes=0,tempBytes=0;
         int copyCount=0,deleted=0,moved=0,trashCount=0,tempCount=0,done=0,moveTotal=0;
