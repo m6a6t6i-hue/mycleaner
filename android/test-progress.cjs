@@ -63,5 +63,93 @@ assert.equal(context.numericRecommendation(doc,[]).keeper.id,'d2');
 const dust=[f('a','MLYN_ATARI_XE_V12_SPLASH_DUST-1.atr',100,2),f('b','MLYN_ATARI_XE_V12_SPLASH_DUST.atr',100,1)];
 assert.equal(context.duplicateChoice(dust).keeper.id,'b');
 const e=context.cleanupEstimates([doc],[[doc[0],doc[2]]],[],new Map(),new Map());
-assert.equal(e.versions+e.copies,100);
+assert.equal(e.copies,100);
+assert.equal(e.versions,100);
 assert.equal(context.duplicateGroups([[f('a','Android/.Trash/photo.jpg',100),f('b','DCIM/photo.jpg',100)]]).length,0);
+
+const downloads='/storage/emulated/0/Download/';
+const builds=['0.3.0','0.9.9','0.9.16','0.9.17','0.9.38','0.9.42'].map((v,i)=>[
+ f('r'+i,downloads+'Myhrome/Myhrome-'+v+'-arm64.apk',100+i,100-i),
+ f('c'+i,downloads+'Myhrome-'+v+'-arm64 (26).apk',100+i,200-i)
+]);
+const generic=f('plain',downloads+'Myhrome.apk',75,999);
+const files=[generic,...builds.flat()];
+const [family]=context.versionFamilies(files,builds);
+assert.equal(family.length,files.length);
+assert.equal(context.numericRecommendation(family,builds).keeper.id,'r5');
+const savings=context.cleanupEstimates([family],builds,[],new Map(),new Map());
+assert.equal(savings.copies,615);
+assert.equal(savings.versions,510);
+assert.ok(!savings.versionItems.has('plain'));
+assert.equal(new Set([...savings.copyItems.keys(),...savings.versionItems.keys()]).size,11);
+const x64=f('x','Myhrome-0.8.0-x86_64.apk');
+const split=context.versionFamilies([...files,x64,f('y','Myhrome-0.9.0-amd64.apk')],builds);
+assert.equal(split.length,2);
+assert.ok(split.every(g=>!g.includes(generic)));
+assert.equal(families('App-1.0-arm64.apk','App-2.0-x64.apk'),0);
+assert.equal(families('Plan-2025.10.11.pdf','Plan-2025.10.12.pdf'),0);
+assert.equal(families('Księga 1.2.docx','Księga 1.12.docx'),1);
+assert.equal(families('Umowa-v2.docx','Umowa-v3.pdf'),0);
+const roadmap=['Plan_v2-rc10.docx','Plan_v2-final.docx','Plan_v3-beta1.docx'].map((path,i)=>f(i,path,30,10-i));
+assert.equal(context.numericRecommendation(roadmap,[]).keeper.id,2);
+assert.equal(context.numericRecommendation(roadmap.slice(0,2),[]).keeper.id,1);
+const notes=[f('a','Docs/Oferta.docx',20),f('b','Docs/Oferta (1).docx',30,2)];
+assert.equal(context.versionFamilies(notes).length,1);
+assert.equal(context.versionFamilies([notes[0],{...notes[1],path:'Other/Oferta (1).docx'}]).length,0);
+const archive=(id,path,code,abis='arm64-v8a',pkg='dev.example.app')=>({...f(id,path),apk:{id:pkg,code,name:'1.0',abis}});
+const apks=[archive('old','Myhrome-9.9-arm64.apk','9'),archive('current','download.apk','10'),archive('other','Myhrome.apk','11','x86'),archive('impostor','Myhrome-v3.apk','3','arm64-v8a','dev.other')];
+const manifests=context.versionFamilies(apks);
+assert.equal(manifests.length,1);
+assert.equal(manifests[0].length,2);
+assert.equal(context.numericRecommendation(manifests[0],[]).keeper.id,'current');
+assert.equal(families('KlientA/Umowa_v1.pdf','KlientB/Umowa_v2.pdf'),0);
+
+assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:11100000000},mode:'move'}]),900000000);
+assert.equal(context.plannedDeleteBytes([{f:{size:900000000}}],[{f:{size:11100000000},mode:'delete'}]),12000000000);
+
+assert.equal(context.plannedDeleteBytes([{f:{size:900}}],[{f:{size:10800},mode:'delete'}],[{size:300}]),12000);
+
+assert.equal(context.partialDownload({path:'Download/movie.mp4.crdownload'}),true);
+assert.equal(context.partialDownload({path:'Download/notes.tmp'}),false);
+assert.equal(context.duplicateGroups([[f('tmp','Download/file.crdownload'),f('ok','Download/file.mp4')]]).length,0);
+assert.equal(context.plannedDeleteBytes([],[],[],[{size:512}]),512);
+
+assert.deepEqual(Array.from(context.wipePatterns('three',1)),['zero','one','random']);
+assert.equal(context.wipePatterns('seven',1).length,7);
+assert.deepEqual(Array.from(context.wipePatterns('custom',3,['alt55','altaa'])),['alt55','altaa','random']);
+
+vm.runInContext("disabledCleanupCategories.add('trash')",context);
+assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,0);
+vm.runInContext("disabledCleanupCategories.clear()",context);
+assert.equal(context.androidTrashPlan([{id:'x',size:10,deletable:true}]).length,1);
+
+// Tile states describe the current logical pass; no green until the full hash matches.
+const tiles={requestedBytes:1000,passes:2,verify:true,pass:1,written:600,read:0,completed:0,verified:0};
+assert.equal(context.wipeTileState(tiles,100).written,60);
+assert.equal(context.wipeTileState({...tiles,written:1000,read:1000},100).verified,0);
+assert.equal(context.wipeTileState({...tiles,written:1000,read:1000,completed:1,verified:1},100).verified,100);
+assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,completed:1,verified:1},100).written,25);
+assert.equal(context.wipeTileState({...tiles,pass:2,written:1250,read:1000,completed:1,verified:1},100).read,0);
+assert.equal(context.wipeTileState({...tiles,verify:false,written:1000,completed:1},100).verified,0);
+assert.equal(context.wipeTileState({},100).written,0);
+
+const safeOld={id:'a',path:downloads+'Story-v1.txt',size:10,cleanupEligible:true,versionKey:'story',versionNumber:'1'},safeNew={...safeOld,id:'b',path:downloads+'Story-v2.txt',versionNumber:'2'};
+assert.equal(context.canQueueVersion(safeOld,safeNew),true);
+assert.equal(context.canQueueVersion({...safeOld,versionKey:'other'},safeNew),false);
+assert.equal(context.canQueueVersion({...safeOld,cleanupEligible:false},safeNew),false);
+assert.equal(context.canQueueVersion({...safeOld,versionNumber:'2'},safeNew),false);
+
+// Large duplicate groups use one filename parse per item and a linear keeper selection.
+const largeCopies=Array.from({length:12000},(_,i)=>f(String(i),i?'Download/folder-'+i+'/asset (1).zip':'Download/asset.zip',100,1));
+assert.equal(context.duplicateChoice(largeCopies).keeper.id,'0');
+assert.equal(context.duplicateChoice(largeCopies,'10').keeper.id,'10');
+
+const now=1700000000000,day=86400000;
+assert.equal(context.cleanupFreshness([],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'}],now).fresh,true);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-7*day,status:'ok'}],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'},{kind:'cleanup',at:now,status:'partial'}],now).fresh,false);
+assert.equal(context.cleanupFreshness([{kind:'scan',at:now,status:'ok'}],now).fresh,false);
+
+const sampledVersions=[{...f('sa','Download/Report.docx'),sampleHash:'one'},{...f('sb','Download/Report (1).docx'),sampleHash:'two'}];
+assert.equal(context.versionFamilies(sampledVersions).length,1);

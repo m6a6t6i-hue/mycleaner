@@ -1,8 +1,10 @@
 name: Myleaner builds
 on:
   push:
-    branches: [main]
-    paths: ['app/**','android/**','windows/**','.github/workflows/build.yml']
+    branches: [main, feature/android-cleanup]
+    paths: ['app/**','android/**','windows/**','global.json','.github/workflows/build.yml']
+  pull_request:
+    branches: [main, feature/android-cleanup]
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,20 +12,29 @@ jobs:
   layout:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - run: npm install --prefix "$RUNNER_TEMP/ui" playwright-core@1.56.1
       - run: NODE_PATH="$RUNNER_TEMP/ui/node_modules" node app/test-layout.cjs
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Myleaner-UI
           path: screens/*.png
   windows:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           dotnet-version: '8.0.x'
+      - name: Restore and audit NuGet dependencies
+        run: |
+          dotnet restore windows/Myleaner.csproj -r win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet list windows/Myleaner.csproj package --vulnerable --include-transitive
       - run: dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-contained true -o out
       - run: |
           $test = Start-Process -FilePath ".\out\Myleaner.exe" -ArgumentList '--self-test' -Wait -PassThru
@@ -32,23 +43,93 @@ jobs:
         run: |
           $test = Start-Process -FilePath ".\out\Myleaner.exe" -ArgumentList '--ui-test' -Wait -PassThru
           if ($test.ExitCode -ne 0) { throw "UI test failed: $($test.ExitCode)" }
-      - uses: actions/upload-artifact@v4
+      - name: Collect distribution license notices
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out/licenses | Out-Null
+          Copy-Item LICENSE,THIRD-PARTY-NOTICES.md out/licenses/
+          $assets = Get-Content windows/obj/project.assets.json -Raw | ConvertFrom-Json
+          $ids = @('microsoft.netcore.app.runtime.win-x64','microsoft.windowsdesktop.app.runtime.win-x64','microsoft.web.webview2')
+          foreach ($root in $assets.packageFolders.PSObject.Properties.Name) {
+            foreach ($id in $ids) {
+              $dir = Join-Path $root $id
+              if (!(Test-Path $dir)) { continue }
+              foreach ($v in Get-ChildItem $dir -Directory) {
+                $destination = Join-Path out/licenses "$id-$($v.Name)"
+                $legal = Get-ChildItem $v.FullName -Recurse -File | Where-Object { $_.Name -match '^(license|licence|third.party.notices|notice|redist)([._ -].*|$)' -and $_.Extension -in @('.txt','.md','.html','.htm','') }
+                foreach ($f in $legal) {
+                  $relative = $f.FullName.Substring($v.FullName.Length).TrimStart('\','/')
+                  $target = Join-Path $destination $relative
+                  New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+                  Copy-Item $f.FullName $target -Force
+                }
+              }
+            }
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Myleaner-Windows-x64
-          path: out/Myleaner.exe
+          path: |
+            out/Myleaner.exe
+            out/licenses/
   android:
     runs-on: ubuntu-latest
+    outputs:
+      stable_signing: ${{ steps.signing.outputs.stable }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: '8.9'
       - run: node android/test-progress.cjs
-      - run: gradle -p android assembleDebug
+      - name: Native version safety tests
+        run: |
+          javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/VersionSafety.java android/VersionSafetyTest.java
+          java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.VersionSafetyTest
+          javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/ScanFingerprint.java android/ScanFingerprintTest.java
+          java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.ScanFingerprintTest
+      - name: Test read-only RAW carving
+        run: |
+          javac -d "$RUNNER_TEMP/carver" android/app/src/main/java/dev/kanik/myleaner/RawCarver.java android/RawCarverTest.java
+          java -cp "$RUNNER_TEMP/carver" dev.kanik.myleaner.RawCarverTest
+      - name: Build non-debuggable APK without signing secrets
+        run: gradle --no-daemon -p android assembleRelease assembleDebug
+      - name: Sign release APK on trusted branches only
+        id: signing
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/android-cleanup')
+        env:
+          STORE_B64: ${{ secrets.MYLEAN_SIGNING_STORE_B64 }}
+          MYLEAN_SIGNING_PASSWORD: ${{ secrets.MYLEAN_SIGNING_PASSWORD }}
+          MYLEAN_SIGNING_ALIAS: ${{ secrets.MYLEAN_SIGNING_ALIAS }}
+          MYLEAN_SIGNING_KEY_PASSWORD: ${{ secrets.MYLEAN_SIGNING_KEY_PASSWORD }}
+          CERT_SHA256: ${{ vars.MYLEAN_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$STORE_B64$MYLEAN_SIGNING_PASSWORD$MYLEAN_SIGNING_ALIAS$MYLEAN_SIGNING_KEY_PASSWORD$CERT_SHA256" ]]; then
+            echo "stable=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::No persistent signing key; only local debug smoke test, no distribution."
+            exit 0
+          fi
+          for value in "$STORE_B64" "$MYLEAN_SIGNING_PASSWORD" "$MYLEAN_SIGNING_ALIAS" "$MYLEAN_SIGNING_KEY_PASSWORD" "$CERT_SHA256"; do
+            [[ -n "$value" ]] || { echo "::error::Incomplete persistent signing configuration"; exit 1; }
+          done
+          [[ "$CERT_SHA256" =~ ^[0-9A-Fa-f]{64}$ ]] || exit 1
+          umask 077
+          store="$RUNNER_TEMP/mylean-signing.p12"
+          trap 'rm -f "$store"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$store"
+          unset STORE_B64
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/zipalign" -f -p 4 android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$store" --ks-key-alias "$MYLEAN_SIGNING_ALIAS" --ks-pass env:MYLEAN_SIGNING_PASSWORD --key-pass env:MYLEAN_SIGNING_KEY_PASSWORD --out "$RUNNER_TEMP/Mylean-release.apk" "$RUNNER_TEMP/aligned.apk"
+          echo "stable=true" >> "$GITHUB_OUTPUT"
+          echo "MYLEAN_SMOKE_APK=$RUNNER_TEMP/Mylean-release.apk" >> "$GITHUB_ENV"
       - name: Prepare video fixture encoder
         run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y ffmpeg)
       - name: Enable emulator acceleration
@@ -57,32 +138,54 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify whole-device Android scan across two directories
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 35
           arch: x86_64
           profile: pixel_2
           script: python3 android/smoke.py
-      - name: Verify Android package signature
-        run: "$ANDROID_HOME/build-tools/35.0.0/apksigner verify --verbose android/app/build/outputs/apk/debug/app-debug.apk"
-      - uses: actions/upload-artifact@v4
+      - name: Verify Android package signature and release manifest
+        if: steps.signing.outputs.stable == 'true'
+        env:
+          STABLE_SIGNING: ${{ steps.signing.outputs.stable }}
+          CERT_SHA256: ${{ vars.MYLEAN_SIGNING_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          report=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$MYLEAN_SMOKE_APK")
+          badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$MYLEAN_SMOKE_APK")
+          if grep -q '^application-debuggable' <<< "$badging"; then echo "::error::Debuggable APK rejected"; exit 1; fi
+          printf '%s\n' "$report"
+          if [[ "$STABLE_SIGNING" == "true" ]]; then
+            actual=$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            [[ "${actual,,}" == "${CERT_SHA256,,}" ]] || { echo "::error::APK signing certificate mismatch"; exit 1; }
+          fi
+      - name: Stage Android distribution
+        if: steps.signing.outputs.stable == 'true'
+        run: |
+          mkdir -p android-dist
+          cp "$MYLEAN_SMOKE_APK" android-dist/Mylean.apk
+          cp LICENSE THIRD-PARTY-NOTICES.md android-dist/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.signing.outputs.stable == 'true'
         with:
           name: Myleaner-Android
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android-dist/
   release:
+    if: github.ref == 'refs/heads/main' && needs.android.outputs.stable_signing == 'true'
     needs: [windows, android, layout]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: builds
-      - name: Publish private test release
+      - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
           mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
-          sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe > SHA256SUMS.txt
-          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses a debug signature. Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk SHA256SUMS.txt
+          (cd builds/Myleaner-Windows-x64 && zip -r "$GITHUB_WORKSPACE/Myleaner-Licenses.zip" licenses)
+          sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe Myleaner-Licenses.zip > SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (non-debuggable release APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt

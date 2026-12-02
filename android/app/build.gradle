@@ -1,7 +1,31 @@
 plugins { id 'com.android.application' version '8.7.3' }
+def signingPath = System.getenv('MYLEAN_SIGNING_STORE')
+def signingPassword = System.getenv('MYLEAN_SIGNING_PASSWORD')
+def signingAlias = System.getenv('MYLEAN_SIGNING_ALIAS')
+def signingKeyPassword = System.getenv('MYLEAN_SIGNING_KEY_PASSWORD')
+def signingValues = [signingPath, signingPassword, signingAlias, signingKeyPassword]
+def stableSigning = signingValues.every { it != null && !it.isEmpty() }
+if (signingValues.any { it != null && !it.isEmpty() } && !stableSigning) {
+ throw new GradleException('Incomplete Mylean signing configuration')
+}
 android {
+ if (stableSigning) {
+  signingConfigs {
+   stable {
+    storeFile file(signingPath)
+    storePassword signingPassword
+    keyAlias signingAlias
+    keyPassword signingKeyPassword
+   }
+  }
+  buildTypes {
+   debug { signingConfig signingConfigs.stable }
+   release { signingConfig signingConfigs.stable }
+  }
+ }
  namespace 'dev.kanik.myleaner'
  compileSdk 35
- defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 24; versionName '0.2.24' }
+ defaultConfig { applicationId 'dev.kanik.myleaner'; minSdk 26; targetSdk 34; versionCode 63; versionName '0.3.0' }
+ buildTypes { release { debuggable false; minifyEnabled false } }
  sourceSets.main.assets.srcDirs = ['../../app']
 }

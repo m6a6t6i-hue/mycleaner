@@ -1,24 +1,44 @@
 # Myleaner
 
-Less clutter. Nothing lost.
+Local-first file management for Windows and Android. Find identical copies
+and older versions, review a cleanup plan, inspect storage usage, recover
+available files and overwrite free space.
 
-Lokalna aplikacja do porównywania plików w pamięci współdzielonej Androida lub folderze wybranym w Windows. Wersję Windows x64 i testowy APK znajdziesz w Releases tego repozytorium. Windows korzysta z Microsoft Edge WebView2 Runtime. Android wymaga wersji 8 lub nowszej.
+**WARNING — RISK OF PERMANENT DATA LOSS.** Make an independent backup before
+deleting files or overwriting free space. Review the selected files and drives.
+The software is provided as is, subject to mandatory rights under applicable law.
 
-## Rozwój 0.2
+## Platforms and limitations
 
-[Plan wdrożenia i kryteria bezpieczeństwa](docs/IMPLEMENTATION_PLAN.md).
+- Windows x64: .NET 8 / WinForms, requires Microsoft Edge WebView2 Runtime.
+- Android 8+: native Java host and local WebView; shared storage access requires
+  user permission. No root required. Ordinary thumbnail caches are excluded
+  from recovery results when deletion of the original cannot be established.
+- Windows recovery optionally invokes separately installed The Sleuth Kit and
+  PhotoRec executables. They are not distributed with Myleaner.
+- Free-space overwriting cannot guarantee physical erasure on flash/SSD.
+- Version grouping is heuristic; verify older versions before deletion.
+- All application file analysis runs locally.
 
-Nowy wspólny interfejs: cztery narzędzia, motywy systemowy/jasny/ciemny, przegląd rekomendacji i statystyk zeskanowanych plików. Nadpisywanie wolnego miejsca korzysta z roboczego pliku w pamięci aplikacji (Android) lub na dysku danych aplikacji (Windows), obsługuje 1–35 przebiegów, zera, jedynki, losowe dane, sekwencje własne i opcjonalną weryfikację. Nie gwarantuje fizycznego usunięcia danych na SSD/flash. Głębokie odzyskiwanie, SMART, inne woluminy i rozszerzone operacje usuwania są kolejnymi etapami; Android pozostaje skanerem tylko do odczytu, Windows zachowuje dotychczasowe zasady kwarantanny.
+## Build and tests
 
-## Zabezpieczenia istniejącej wersji
+Windows: `dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-contained true -o out`
 
-- Katalogi są skanowane wyłącznie do odczytu. Grupowanie identycznych kopii wymaga porównania bajt po bajcie po wstępnej selekcji według rozmiaru i SHA-256.
-- Wersje można porównać po nazwie lub ręcznie wskazać dwa pliki. Dostępne są podgląd tekstu, tekst główny DOCX oraz różnice wpisów ZIP. Identyczność tekstu nie oznacza identyczności dokumentu.
-- Kwarantanna Windows obejmuje ograniczoną grupę luźnych pobrań w standardowym folderze Downloads. Kandydatem na kopię jest numerowany plik obok oryginału. Pliki z dodatkowymi strumieniami są wykluczone. Przeniesienie wymaga potwierdzenia.
-- Dla ponumerowanych wersji krótkich dokumentów tekstowych w Downloads można po obejrzeniu treści jawnie przenieść wskazaną wersję do kwarantanny. Trwałe czyszczenie jest dostępne tylko dla duplikatów z ponownie zweryfikowaną zachowaną kopią. Przywracanie nigdy nie nadpisuje istniejącej ścieżki.
-- Android skanuje zamontowaną pamięć współdzieloną i kartę SD po udzieleniu dostępu do plików. Pokazuje bieżącą ścieżkę, postęp i szacowany czas. Katalogi prywatne aplikacji są pomijane. Analiza odbywa się lokalnie w trybie odczytu.
-- Kwarantanna mieści się na tym samym woluminie. Samo przeniesienie zwalnia 0 bajtów.
+Android: JDK 17, Android SDK 35, Gradle 8.9:
+`gradle -p android assembleDebug`. Local debug builds use a local signing key.
+Public Android packages are non-debuggable Release builds. Official signing configuration is described in [ANDROID_SIGNING.md](docs/ANDROID_SIGNING.md).
 
-## Kompilacja
+GitHub Actions runs layout tests, native Windows tests and Android emulator tests.
+Test releases are not production security certifications.
 
-GitHub Actions buduje osobno klienta WinForms/WebView2 (.NET 8, win-x64) i natywny host Android WebView (Java 17, Gradle 8.9). Oba wyświetlają lokalny interfejs z app/index.html. Testy używają plików tymczasowych oraz uruchamiają gotowe aplikacje. Prywatne wydania zawierają EXE, testowy APK i sumy SHA-256. APK debug może wymagać odinstalowania poprzedniego testowego wydania z innym podpisem.
+## Security and privacy
+
+See [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [CONTRIBUTING.md](CONTRIBUTING.md). Test releases are not a guarantee of safe deletion; keep independent backups. Do not uninstall Android while quarantine contains files: new quarantine entries are stored privately and are removed by uninstalling or clearing app data. Legacy entries remain accessible for restoration.
+
+## License
+
+Original Myleaner code and documentation: [MIT](LICENSE).
+Third-party components retain their own licenses; see
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+[Implementation plan and safety criteria](docs/IMPLEMENTATION_PLAN.md).
