@@ -17,7 +17,7 @@ public final class OperationService extends Service {
     private static volatile String scanId;
     static void requireScan(String id)throws IOException{if(id==null||!id.equals(scanId))throw new IOException("Nieaktualne wyniki skanowania. Wykonaj nowy skan.");}
     static void clearScan(){scanId=null;files=Collections.emptyList();vault.reset();trash.reset();}
-    static final VersionVault vault=new VersionVault();
+    static VersionVault vault;
     static WipeEngine wipe;
     static TrashEngine trash;
     static RecoveryEngine recovery;
@@ -40,7 +40,7 @@ public final class OperationService extends Service {
         Job(String kind,JSONArray args){this.kind=kind;this.args=args;}
     }
     static synchronized void initialize(Context c){
-        if(wipe==null){wipe=new WipeEngine(c.getFilesDir());wipe.cleanStale();trash=new TrashEngine(c);recovery=new RecoveryEngine(c);imageRecovery=new ImageRecovery(c);}
+        if(wipe==null){vault=new VersionVault(c.getFilesDir());wipe=new WipeEngine(c.getFilesDir());wipe.cleanStale();trash=new TrashEngine(c);recovery=new RecoveryEngine(c);imageRecovery=new ImageRecovery(c);}
     }
     static boolean allowed(Context c){return Build.VERSION.SDK_INT>=30?Environment.isExternalStorageManager():c.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)==PackageManager.PERMISSION_GRANTED;}
     static boolean busy(){Job j=job;return j!=null&&!j.done;}

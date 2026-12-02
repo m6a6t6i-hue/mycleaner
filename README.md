@@ -26,10 +26,14 @@ Windows: `dotnet publish windows/Myleaner.csproj -c Release -r win-x64 --self-co
 
 Android: JDK 17, Android SDK 35, Gradle 8.9:
 `gradle -p android assembleDebug`. Local debug builds use a local signing key.
-Official signing configuration is described in [ANDROID_SIGNING.md](docs/ANDROID_SIGNING.md).
+Public Android packages are non-debuggable Release builds. Official signing configuration is described in [ANDROID_SIGNING.md](docs/ANDROID_SIGNING.md).
 
 GitHub Actions runs layout tests, native Windows tests and Android emulator tests.
 Test releases are not production security certifications.
+
+## Security and privacy
+
+See [SECURITY.md](SECURITY.md), [PRIVACY.md](PRIVACY.md), and [CONTRIBUTING.md](CONTRIBUTING.md). Test releases are not a guarantee of safe deletion; keep independent backups. Do not uninstall Android while quarantine contains files: new quarantine entries are stored privately and are removed by uninstalling or clearing app data. Legacy entries remain accessible for restoration.
 
 ## License
 

@@ -1,0 +1,3 @@
+# Contributing
+
+Use synthetic test data only. Do not include real file names, private documents, credentials, signing files or personal logs in commits or issues. Build and test using the README instructions. Never test destructive functionality against an important personal directory. Changes to deletion, restore, permissions or version grouping require regression tests proving that the retained file survives and that stale or changed files are refused. Keep Polish and English UI strings in sync. Submit pull requests; do not request signing credentials. Report vulnerabilities privately as described in SECURITY.md.

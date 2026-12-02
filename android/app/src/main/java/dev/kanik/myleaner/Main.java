@@ -36,8 +36,17 @@ public final class Main extends Activity {
         super.onCreate(state); OperationService.initialize(this);wipe=OperationService.wipe;web=new WebView(this);setContentView(web);
         web.getSettings().setJavaScriptEnabled(true);
         web.getSettings().setAllowContentAccess(false);web.getSettings().setAllowFileAccess(false);
+        web.getSettings().setAllowFileAccessFromFileURLs(false);web.getSettings().setAllowUniversalAccessFromFileURLs(false);
+        web.getSettings().setBlockNetworkLoads(true);web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        WebView.setWebContentsDebuggingEnabled(false);
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}
+            @Override public WebResourceResponse shouldInterceptRequest(WebView v,WebResourceRequest r){
+                String url=r.getUrl().toString();
+                if(r.isForMainFrame()&&"file:///android_asset/index.html".equals(url))return null;
+                if(url.startsWith("data:image/"))return null;
+                return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",Collections.emptyMap(),new ByteArrayInputStream(new byte[0]));
+            }
         });
         web.addJavascriptInterface(new Bridge(),"MyleanerAndroid");
         web.loadUrl("file:///android_asset/index.html");

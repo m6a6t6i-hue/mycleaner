@@ -143,7 +143,8 @@ def prepare_emulator():
     raise RuntimeError("Emulator did not become ready with root ADB and mounted storage") from last
 
 prepare_emulator()
-adb("install","-r","android/app/build/outputs/apk/debug/app-debug.apk")
+import os
+adb("install","-r",os.environ.get("MYLEAN_SMOKE_APK","android/app/build/outputs/apk/debug/app-debug.apk"))
 adb("shell","pm","grant",PKG,"android.permission.POST_NOTIFICATIONS")
 def seed(local, directory, name):
     target="/data/media/0/"+directory+"/QA"
@@ -269,6 +270,7 @@ except subprocess.CalledProcessError:
     pass
 else:
     raise AssertionError("Version was not moved")
+assert "payload" in adb("shell","find","/data/data/"+PKG+"/files/quarantine","-name","payload")
 find("Gotowe",tap=True,exact=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Kwarantanna Mylean",tap=True)
@@ -284,7 +286,7 @@ find("Potwierdź przywrócenie",tap=True,scroll=True)
 try:
     find("Kwarantanna jest pusta.")
 except RuntimeError:
-    print("Vault files:",adb("shell","ls","-laR","/data/media/0/.myleaner-quarantine"))
+    print("Vault files:",adb("shell","ls","-laR","/data/data/"+PKG+"/files/quarantine"))
     print("Destination:",adb("shell","ls","-la","/data/media/0/Documents/QA"))
     raise
 assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version unique text").hexdigest()
@@ -402,5 +404,5 @@ find("Rozpocznij test",tap=True,exact=True,scroll=True)
 find("Test zakończony",seconds=120,scroll=True)
 find("Zapis sekwencyjny",scroll=True)
 find("Odczyt sekwencyjny (z cache)",scroll=True)
-assert not adb("shell","run-as",PKG,"find","files","-name","benchmark-*.mylean").strip()
+assert not adb("shell","find","/data/data/"+PKG+"/files","-name","benchmark-*.mylean").strip()
 print("Native benchmark completed and deleted its own test file.")

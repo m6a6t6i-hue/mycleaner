@@ -15,12 +15,23 @@ import java.util.*;
 final class VersionVault {
     static final Set<String> FORMATS=new HashSet<>(Arrays.asList("doc","docx","odt","rtf","pdf","txt","md","xls","xlsx","ods","csv","ppt","pptx","odp","zip","7z","apk","aab","exe","msi"));
     final Map<String,String> reviewed=new LinkedHashMap<>();
-    private File root()throws IOException {
-        File base=Environment.getExternalStorageDirectory().getCanonicalFile();
-        File dir=new File(base,".myleaner-quarantine");
-        if(!dir.exists()&&!dir.mkdir())throw new IOException("Nie można utworzyć kwarantanny.");
+    private final File privateBase;
+    VersionVault(File files){privateBase=files;}
+    private File checkedRoot(File base,String name,boolean create)throws IOException{
+        File dir=new File(base.getCanonicalFile(),name);
+        if(!dir.exists()){
+            if(!create)return null;
+            if(!dir.mkdir())throw new IOException("Nie można utworzyć kwarantanny.");
+        }
         if(!dir.isDirectory()||!dir.getCanonicalFile().equals(dir)||Files.isSymbolicLink(dir.toPath()))throw new IOException("Nieprawidłowy katalog kwarantanny.");
         return dir;
+    }
+    private File root()throws IOException{return checkedRoot(privateBase,"quarantine",true);}
+    private File legacyRoot()throws IOException{return checkedRoot(Environment.getExternalStorageDirectory(),".myleaner-quarantine",false);}
+    private File findDirectory(String id)throws IOException{
+        File d=new File(root(),id);if(d.exists())return d;
+        File old=legacyRoot();if(old==null)throw new IOException("Nie znaleziono pliku kwarantanny.");
+        return new File(old,id);
     }
     static String ext(File f){String n=f.getName();int i=n.lastIndexOf('.');return i<0?"":n.substring(i+1).toLowerCase(Locale.ROOT);}
     interface Chunk {void accept(byte[] bytes,int n)throws Exception;}
@@ -142,14 +153,16 @@ final class VersionVault {
         return data;
     }
     JSONArray list()throws Exception{
-        JSONArray result=new JSONArray();File[] dirs=root().listFiles();if(dirs==null)return result;
+        JSONArray result=new JSONArray();Set<String> seen=new HashSet<>();
+        ArrayList<File> dirs=new ArrayList<>();File[] current=root().listFiles();if(current!=null)Collections.addAll(dirs,current);
+        File old=legacyRoot();if(old!=null){File[] legacy=old.listFiles();if(legacy!=null)Collections.addAll(dirs,legacy);}
         for(File d:dirs){
             try{
                 if(!d.isDirectory()||Files.isSymbolicLink(d.toPath())||!d.getName().matches("[0-9a-f-]{36}"))continue;
                 File p=new File(d,"payload"),m=new File(d,"entry.json");
                 if(!p.isFile()||!m.isFile()||Files.isSymbolicLink(p.toPath())||Files.isSymbolicLink(m.toPath()))continue;
                 JSONObject entry=read(m);if(!d.getName().equals(entry.getString("id"))||p.length()!=entry.getLong("size"))continue;
-                result.put(entry);
+                if(seen.add(d.getName()))result.put(entry.put("legacy",old!=null&&old.equals(d.getParentFile())));
             }catch(Exception ignored){}
         }return result;
     }
@@ -157,7 +170,7 @@ final class VersionVault {
         String stage="Odczyt metadanych";
         try{
         if(!id.matches("[0-9a-f-]{36}"))throw new IOException("Nieprawidłowy identyfikator.");
-        File dir=new File(root(),id),payload=new File(dir,"payload"),manifest=new File(dir,"entry.json");
+        File dir=findDirectory(id),payload=new File(dir,"payload"),manifest=new File(dir,"entry.json");
         if(!dir.getCanonicalFile().equals(dir)||Files.isSymbolicLink(payload.toPath())||Files.isSymbolicLink(manifest.toPath()))throw new IOException("Nieprawidłowy wpis.");
         JSONObject entry=read(manifest);if(!id.equals(entry.getString("id")))throw new IOException("Nieprawidłowy wpis.");
         File target=new File(entry.getString("path"));CleanupEngine.validatePath(target);

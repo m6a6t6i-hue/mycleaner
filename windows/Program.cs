@@ -252,10 +252,16 @@ class Window:Form
             themeWatch.Tick+=async (_,_)=>{bool dark=DarkSystem();if(dark!=lastDark){lastDark=dark;try{await view.ExecuteScriptAsync("window.nativeThemeChanged && window.nativeThemeChanged("+(dark?"true":"false")+")");}catch{}}};
             FormClosed+=(_,_)=>themeWatch.Dispose();themeWatch.Start();
             view.CoreWebView2.NewWindowRequested+=(_,e)=>e.Handled=true;
-            view.CoreWebView2.NavigationStarting+=(_,e)=>{if(e.Uri!="about:blank"&&!e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))e.Cancel=true;};
+            bool initialNavigation=true;
+            view.CoreWebView2.NavigationStarting+=(_,e)=>{if(initialNavigation&&(e.Uri=="about:blank"||e.Uri.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))){initialNavigation=false;return;}e.Cancel=true;};
+            view.CoreWebView2.FrameNavigationStarting+=(_,e)=>e.Cancel=true;
+            view.CoreWebView2.PermissionRequested+=(_,e)=>e.State=Microsoft.Web.WebView2.Core.CoreWebView2PermissionState.Deny;
+            view.CoreWebView2.DownloadStarting+=(_,e)=>e.Cancel=true;
             bool smokeRiskAccepted=false;
             bool RiskAccepted()=>smoke?smokeRiskAccepted:Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Myleaner","AcceptedRisk",""),"data-loss-v1");
             view.CoreWebView2.WebMessageReceived+=async (_,e)=>{
+              if(e.Source!="about:blank"&&!e.Source.StartsWith("data:text/html",StringComparison.OrdinalIgnoreCase))return;
+              if(e.WebMessageAsJson.Length>4*1024*1024)return;
               using var doc=JsonDocument.Parse(e.WebMessageAsJson);var m=doc.RootElement.Clone();int n=m.GetProperty("n").GetInt32();
               if(m.GetProperty("op").GetString()=="benchmarkCancel"){benchmarking?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="cleanupCancel"){cleaning?.Cancel();Reply(n,true,null);return;}

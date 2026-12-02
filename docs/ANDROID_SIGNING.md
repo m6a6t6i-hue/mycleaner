@@ -1,8 +1,6 @@
 # Stały podpis Mylean (Android)
 
-Aktualny pipeline buduje testowe APK typu debug, aby nadal działały testy emulatora.
-Jeśli nie ma ustawionej konfiguracji podpisu, build testowy używa klucza debug
-runnera i **nie gwarantuje aktualizacji bez odinstalowania**.
+Pipeline kompiluje niedebugowalne APK Release bez klucza, podpisuje je osobnym krokiem wyłącznie na zaufanych gałęziach i testuje podpisany pakiet w emulatorze. Bez klucza uruchamia lokalny test debug, ale nie publikuje APK.
 Publikacja z main wymaga stałego podpisu.
 
 ## Jednorazowe przygotowanie przez właściciela repozytorium
@@ -33,4 +31,4 @@ Pierwsza instalacja podpisana nowym kluczem będzie wymagała odinstalowania wer
 podpisanej innym certyfikatem (chyba że odzyskano ten sam poprzedni klucz).
 Przed tym zachowaj ważne dane. Kolejne aktualizacje wymagają tego samego
 applicationId i certyfikatu oraz rosnącego versionCode.
-Do publicznego wydania przygotować niedebugowalne APK Release i osobno je przetestować.
+Publiczny artefakt jest odrzucany, jeśli manifest dopuszcza debugowanie albo certyfikat nie pasuje.

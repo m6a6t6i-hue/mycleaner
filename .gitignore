@@ -17,3 +17,14 @@ local.properties
 out/
 screens/
 node_modules/
+
+*.pem
+*.key
+*.der
+*.pkcs12
+*.mobileprovision
+credentials.json
+secrets.json
+*.apk
+*.exe
+*.aab
