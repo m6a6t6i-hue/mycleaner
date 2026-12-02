@@ -14,6 +14,7 @@ OutputDir=..\out
 OutputBaseFilename=Myleaner-Setup
 Compression=lzma2
 SolidCompression=yes
+ArchiveExtraction=full
 UninstallDisplayIcon={app}\Myleaner.exe
 SetupIconFile=mylean.ico
 WizardStyle=modern
@@ -34,15 +35,6 @@ var Downloads: TDownloadWizardPage;
 procedure InitializeWizard;
 begin
   Downloads := CreateDownloadPage('Recovery components', 'Downloading verified recovery components', nil);
-end;
-function ExtractZip(FileName, Destination: String): Boolean;
-var ExitCode: Integer; Params: String;
-begin
-  ForceDirectories(Destination);
-  StringChangeEx(FileName, Chr(39), Chr(39) + Chr(39), True);
-  StringChangeEx(Destination, Chr(39), Chr(39) + Chr(39), True);
-  Params := '-NoProfile -NonInteractive -Command "Expand-Archive -ErrorAction Stop -LiteralPath ' + Chr(39) + FileName + Chr(39) + ' -DestinationPath ' + Chr(39) + Destination + Chr(39) + ' -Force"';
-  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
 end;
 procedure FindTool(const Dir, Name: String; var Found: String; var Matches: Integer);
 var F: TFindRec; FullName: String;
@@ -83,8 +75,10 @@ begin
   try
     try
       Downloads.Download;
-      if not ExtractZip(ExpandConstant('{tmp}\mylean-tsk.zip'), ExpandConstant('{tmp}\mylean-tsk')) then RaiseException('Cannot extract recovery components.');
-      if not ExtractZip(ExpandConstant('{tmp}\mylean-photo.zip'), ExpandConstant('{tmp}\mylean-photo')) then RaiseException('Cannot extract recovery components.');
+      Log('Extracting verified Sleuth Kit ZIP with native archive decoder');
+      ExtractArchive(ExpandConstant('{tmp}\mylean-tsk.zip'), ExpandConstant('{tmp}\mylean-tsk'), '', True, nil);
+      Log('Extracting verified PhotoRec ZIP with native archive decoder');
+      ExtractArchive(ExpandConstant('{tmp}\mylean-photo.zip'), ExpandConstant('{tmp}\mylean-photo'), '', True, nil);
       Fls := UniqueTool(ExpandConstant('{tmp}\mylean-tsk'), 'fls.exe');
       Icat := UniqueTool(ExpandConstant('{tmp}\mylean-tsk'), 'icat.exe');
       Photo := UniqueTool(ExpandConstant('{tmp}\mylean-photo'), 'photorec_win.exe');
