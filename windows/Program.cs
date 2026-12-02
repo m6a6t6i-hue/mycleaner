@@ -135,8 +135,13 @@ class Files
                 if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {protectedCount++;continue;}
                 foreach(string p in Directory.EnumerateFileSystemEntries(dir)) try {
                     stop.ThrowIfCancellationRequested();if(rules.Contains(p)){excluded++;continue;}
+                    var attributes=File.GetAttributes(p);
+                    if((attributes&FileAttributes.Directory)!=0){
+                        // Explorer uses ReadOnly on customized/special folders. It is not a file write restriction.
+                        if((attributes&(FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.Offline|FileAttributes.Encrypted))!=0){protectedCount++;continue;}
+                        dirs.Push(p);continue;
+                    }
                     if(!Plain(p)){protectedCount++;continue;}
-                    if(Directory.Exists(p)){dirs.Push(p);continue;}
                     pending.Add(p);Report("Wyszukiwanie plików",p);
                 }catch(OperationCanceledException){throw;}catch(Exception){skipped++;}
             }catch(OperationCanceledException){throw;}catch(Exception){skipped++;}
@@ -307,6 +312,11 @@ class Window:Form
                 if(!RiskAccepted()||busy||metricsBusy){Reply(n,null,"Operacja w toku.");return;}
                 metricsBusy=true;try{Reply(n,await Task.Run(()=>SystemMetrics.Read()),null);}catch(Exception ex){Reply(n,null,ex.Message);}finally{metricsBusy=false;}return;
               }
+              // Advisory cache inspection reads only the persisted cache, not the live scan or cleanup state.
+              if(m.GetProperty("op").GetString()=="scanCacheStatus"){
+                if(!RiskAccepted()){Reply(n,null,"Najpierw zaakceptuj ostrzeżenie o ryzyku utraty danych.");return;}
+                try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");string last=key?.GetValue("LastScanFolder") as string??"";Reply(n,await Task.Run(()=>new {available=new WindowsScanCache(last,false).Available(last)}),null);}catch(Exception ex){Reply(n,null,ex.Message);}return;
+              }
               if(busy){Reply(n,null,"Operacja w toku.");return;}busy=true;
               try{
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
@@ -320,7 +330,6 @@ class Window:Form
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
                 else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
                 else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
-                else if(op=="scanCacheStatus"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");string last=key?.GetValue("LastScanFolder") as string??"";result=await Task.Run(()=>new {available=new WindowsScanCache(last,false).Available(last)});}
                 else if(op=="scanRuleBrowse"){if(args[0]=="dir"){using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?dlg.SelectedPath:null;}else if(args[0]=="file"){using var dlg=new OpenFileDialog{CheckFileExists=true,Filter="All files|*.*"};result=dlg.ShowDialog(this)==DialogResult.OK?dlg.FileName:null;}else throw new IOException("Nieprawidłowy typ wykluczenia.");}
                 else if(op=="scanRulesGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("ScanRules") as string??"[]";}
                 else if(op=="scanRulesSet"){new WindowsScanRules(args[0]);using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("ScanRules",args[0]);files.ResetScan();cleanup.Reset();result=true;}

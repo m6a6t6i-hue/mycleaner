@@ -50,6 +50,7 @@ const {chromium}=require('playwright-core');
     state={root:'Pobrane',files:[a,b,c,d],skipped:0};duplicates=[[a,b]];families=[[c,d]];if(!android)chosen.set('b','a');render();
   });
   await page.getByRole('button',{name:'Kopie',exact:true}).waitFor();
+  if(!mobile){const result=await page.evaluate(async()=>{const saved=rpc;let calls=0;try{rpc=async(op,...args)=>{if(op==='trashList'){if(++calls===1)throw Error('Operacja w toku.');return {rows:[]}}return saved(op,...args)};const result=await readTrashWithRetry(trashEpoch,state);return [calls,result.rows.length]}finally{rpc=saved}});assert.deepEqual(result,[2,0]);}
   await page.getByText('Wybrano: 0 / 1',{exact:true}).waitFor();assert.equal(await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kosz',exact:true}).isChecked(),false);await page.getByRole('checkbox',{name:'Uwzględnij kategorię: Kosz',exact:true}).check();await page.getByText('Wybrano: 1 / 1',{exact:true}).waitFor();
   if(mobile){
     assert.equal(await page.locator('body>.sticky-actions').count(),1);

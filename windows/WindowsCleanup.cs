@@ -87,8 +87,13 @@ sealed class WindowsCleanup {
             foreach(var file in new[]{oldInstaller,newInstaller,copy})File.WriteAllText(file+":Zone.Identifier","[ZoneTransfer]\r\nZoneId=3\r\n");
             File.SetLastWriteTimeUtc(oldInstaller,DateTime.UtcNow.AddDays(-3));File.SetLastWriteTimeUtc(newInstaller,DateTime.UtcNow.AddDays(-1));File.SetLastWriteTimeUtc(copy,DateTime.UtcNow);
             File.WriteAllText(other+":UserData","unique");
-            var f=new Files();var scan=f.Scan(dir);
+            string customized=Path.Combine(dir,"CustomizedDownloads"),nested=Path.Combine(customized,"Nested");Directory.CreateDirectory(nested);
+            File.WriteAllText(Path.Combine(nested,"nested-v1.txt"),"old nested");File.WriteAllText(Path.Combine(nested,"nested-v2.txt"),"new nested");
+            File.SetAttributes(customized,File.GetAttributes(customized)|FileAttributes.ReadOnly);
+            var f=new Files();object scan;
+            try{scan=f.Scan(dir);}finally{File.SetAttributes(customized,File.GetAttributes(customized)&~FileAttributes.ReadOnly);}
             var rows=JsonSerializer.SerializeToElement(scan).GetProperty("files").EnumerateArray().ToDictionary(x=>x.GetProperty("path").GetString()!,x=>x.GetProperty("id").GetString()!);
+            if(!rows.ContainsKey(@"CustomizedDownloads\Nested\nested-v1.txt")||!rows.ContainsKey(@"CustomizedDownloads\Nested\nested-v2.txt"))return 38;
             if(!f.Get(rows["Myleaner-Windows-x64.exe"]).cleanupEligible||!f.Get(rows["Myleaner-Windows-x64 (1).exe"]).cleanupEligible||f.Get(rows["Other.exe"]).cleanupEligible)return 34;
             try{f.DeletePair(rows["Other.exe"],rows["Myleaner-Windows-x64 (1).exe"],true,CancellationToken.None);return 35;}catch(IOException){}
             if(f.DeletePair(rows["Myleaner-Windows-x64 (2).exe"],rows["Myleaner-Windows-x64 (1).exe"],false,CancellationToken.None)!=13||File.Exists(copy))return 36;
