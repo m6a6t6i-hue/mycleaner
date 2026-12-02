@@ -4,6 +4,7 @@
 
 - Flat uniform borders including keep/decision cards; clear recovery amounts and compact trash list, largest first, with exact selection total.
 - All identical copies shown in the Copies section, including copies of versioned files; no hidden second list.
+- Moving screenshots to trash updates the native scan snapshot, remaps remaining file IDs and refreshes the trash without scanning the entire device. Changed copy groups are conservatively excluded from automatic deletion.
 
 ## 0.3.2
 

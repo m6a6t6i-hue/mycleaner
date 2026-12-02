@@ -79,9 +79,16 @@ final class Screenshots {
         return MediaStore.createTrashRequest(c.getContentResolver(),uris,true);
     }
     synchronized JSONObject finish(boolean accepted)throws Exception{
-        int moved=0;try{if(accepted)for(Entry e:pending){
-            android.os.Bundle b=new android.os.Bundle();b.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED,MediaStore.MATCH_ONLY);
-            try(Cursor x=c.getContentResolver().query(e.uri,new String[]{"is_trashed"},b,null)){if(x!=null&&x.moveToFirst()&&x.getInt(0)==1)moved++;}catch(Exception ignored){}
-        }return new JSONObject().put("moved",moved).put("cancelled",!accepted);}finally{pending.clear();snapshot.clear();}
+        int moved=0;try{
+            Set<String> affected=new HashSet<>(),confirmed=new HashSet<>();File root=android.os.Environment.getExternalStorageDirectory();
+            if(accepted)for(Entry e:pending){
+                String path=new File(root,e.path+e.name).getAbsolutePath();affected.add(path);
+                android.os.Bundle b=new android.os.Bundle();b.putInt(MediaStore.QUERY_ARG_MATCH_TRASHED,MediaStore.MATCH_ONLY);
+                try(Cursor x=c.getContentResolver().query(e.uri,new String[]{"is_trashed"},b,null)){if(x!=null&&x.moveToFirst()&&x.getInt(0)==1){moved++;confirmed.add(path);}}catch(Exception ignored){}
+            }
+            JSONObject result=new JSONObject().put("moved",moved).put("cancelled",!accepted);
+            if(accepted)result.put("scanPatch",OperationService.updateAfterScreenshots(affected,confirmed));
+            return result;
+        }finally{pending.clear();snapshot.clear();}
     }
 }

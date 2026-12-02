@@ -138,7 +138,7 @@ public final class Main extends Activity {
             }else requestPermissions(new String[]{android.Manifest.permission.READ_EXTERNAL_STORAGE},91);
         }catch(Exception ex){pending=-1;reply(n,null,"Nie można otworzyć ustawień dostępu do pamięci.");}
     }
-    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==96){int n=screenshotRequest;screenshotRequest=-1;if(n!=-1){worker.execute(()->{try{reply(n,screenshots.finish(result==RESULT_OK),null);}catch(Exception ex){reply(n,null,ex.getMessage());}});}return;}if(req==94||req==95){finishImagePick(req,result,data);return;}if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
+    @Override protected void onActivityResult(int req,int result,Intent data){super.onActivityResult(req,result,data);if(req==96){int n=screenshotRequest;if(n!=-1){worker.execute(()->{boolean leased=false;try{OperationService.beginLocal();leased=true;reply(n,screenshots.finish(result==RESULT_OK),null);}catch(Exception ex){OperationService.clearScan();reply(n,null,ex.getMessage());}finally{if(leased)OperationService.endLocal();runOnUiThread(()->screenshotRequest=-1);}});}return;}if(req==94||req==95){finishImagePick(req,result,data);return;}if(req==91)afterPermission();if(req==92&&viewing!=-1){reply(viewing,result==RESULT_OK,null);viewing=-1;}}
     @Override public void onRequestPermissionsResult(int req,String[] p,int[] r){super.onRequestPermissionsResult(req,p,r);if(req==91)afterPermission();}
     private void afterPermission(){
         if(pending==-1)return;

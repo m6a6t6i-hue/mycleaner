@@ -17,6 +17,18 @@ public final class OperationService extends Service {
     private static volatile String scanId;
     static void requireScan(String id)throws IOException{if(id==null||!id.equals(scanId))throw new IOException("Nieaktualne wyniki skanowania. Wykonaj nowy skan.");}
     static void clearScan(){scanId=null;files=Collections.emptyList();vault.reset();trash.reset();}
+    // Called with the local operation lease. Invalidate the previous native IDs before exposing new ones.
+    static synchronized JSONObject updateAfterScreenshots(Set<String> affected,Set<String> confirmed)throws Exception{
+        String previous=scanId;JSONArray removed=new JSONArray();
+        if(previous==null)return new JSONObject().put("scanId",JSONObject.NULL);
+        List<DeviceScan.Item> next=new ArrayList<>(files.size());
+        for(int i=0;i<files.size();i++){DeviceScan.Item f=files.get(i);String path=f.path.getAbsolutePath();
+            if(confirmed.contains(path)||(affected.contains(path)&&!f.unchanged()))removed.put(Integer.toString(i));else next.add(f);
+        }
+        String id=UUID.randomUUID().toString();JSONObject patch=new JSONObject().put("previousScanId",previous).put("scanId",id).put("removed",removed).put("count",next.size());
+        files=Collections.unmodifiableList(next);scanId=id;vault.reset();trash.reset();
+        return patch;
+    }
     static VersionVault vault;
     static WipeEngine wipe;
     static TrashEngine trash;
