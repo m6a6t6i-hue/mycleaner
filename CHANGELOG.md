@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+
+- Android disk map starts at the real mounted volume root, showing DCIM, Download and Pictures immediately. Separate volume selection, compact parent navigation and unchanged original file paths.
+
 ## 0.3.1
 
 - Flat borders and neutral scan completion with skipped-item counts; system locations excluded without treating them as failures.

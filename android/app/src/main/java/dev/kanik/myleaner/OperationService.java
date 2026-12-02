@@ -119,15 +119,15 @@ public final class OperationService extends Service {
     }
     private JSONObject scan(Job j)throws Exception{
         clearScan();
-        List<File> roots=new ArrayList<>();
-        if(Build.VERSION.SDK_INT>=30){for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){File root=v.getDirectory();if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState())))roots.add(root);}}
-        else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null)roots.add(root);}}
+        List<File> roots=new ArrayList<>();JSONArray volumes=new JSONArray();File primary=Environment.getExternalStorageDirectory().getCanonicalFile();
+        if(Build.VERSION.SDK_INT>=30){for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){File root=v.getDirectory();if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState()))){roots.add(root);volumes.put(new JSONObject().put("path",root.getAbsolutePath()).put("primary",v.isPrimary()));}}}
+        else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null){roots.add(root);volumes.put(new JSONObject().put("path",root.getAbsolutePath()).put("primary",root.getCanonicalFile().equals(primary)));}}}
         if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
         boolean full="full".equals(j.args.optString(0));
         ScanCache cache=new ScanCache(getCacheDir(),full);full=full||!cache.available();
         DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),cache,ScanRules.load(this));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
-        files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental");long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
+        files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental").put("volumes",volumes);long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
         history("scan",bytes,files.size(),"ok",result.optInt("skipped"),result.optInt("excluded"),result.optInt("protectedCount"));return result;
     }
     private void history(String kind,long bytes,int count,String status){history(kind,bytes,count,status,0,0,0);}
