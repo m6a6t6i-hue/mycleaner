@@ -78,6 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       stable_signing: ${{ steps.signing.outputs.stable }}
+      version: ${{ steps.release_manifest.outputs.version }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -148,6 +149,7 @@ jobs:
           profile: pixel_2
           script: python3 android/smoke.py
       - name: Verify Android package signature and release manifest
+        id: release_manifest
         if: steps.signing.outputs.stable == 'true'
         env:
           STABLE_SIGNING: ${{ steps.signing.outputs.stable }}
@@ -157,6 +159,10 @@ jobs:
           report=$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$MYLEAN_SMOKE_APK")
           badging=$("$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$MYLEAN_SMOKE_APK")
           if grep -q '^application-debuggable' <<< "$badging"; then echo "::error::Debuggable APK rejected"; exit 1; fi
+          version=$(printf '%s\n' "$badging" | sed -n "s/^package:.*versionName='\([0-9][0-9.]*\)'.*/\1/p")
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          grep -Fq "<Version>$version</Version>" windows/Myleaner.csproj
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$report"
           if [[ "$STABLE_SIGNING" == "true" ]]; then
             actual=$(printf '%s\n' "$report" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
@@ -186,9 +192,12 @@ jobs:
       - name: Publish verified release
         env:
           GH_TOKEN: ${{ github.token }}
+          MYLEAN_VERSION: ${{ needs.android.outputs.version }}
         run: |
+          set -euo pipefail
+          [[ "$MYLEAN_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           mv builds/Myleaner-Android/*.apk Myleaner-Android.apk
           mv builds/Myleaner-Windows-x64/Myleaner.exe Myleaner-Windows-x64.exe
           (cd builds/Myleaner-Windows-x64 && zip -r "$GITHUB_WORKSPACE/Myleaner-Licenses.zip" licenses)
           sha256sum Myleaner-Android.apk Myleaner-Windows-x64.exe Myleaner-Licenses.zip > SHA256SUMS.txt
-          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Myleaner 0.2 · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (non-debuggable release APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt
+          gh release create "v0.2.${GITHUB_RUN_NUMBER}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Mylean ${MYLEAN_VERSION} · build ${GITHUB_RUN_NUMBER}" --notes "Test build. Android uses the configured persistent signing certificate (non-debuggable release APK). Windows x64 requires WebView2." Myleaner-Windows-x64.exe Myleaner-Android.apk Myleaner-Licenses.zip SHA256SUMS.txt
