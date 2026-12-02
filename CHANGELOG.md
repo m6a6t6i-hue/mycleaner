@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Android: explicit read-only search for embedded JPEG, PNG and WAV in accessible cache/container files. Separate thumbnail/embedded labels, hash deduplication, bounded scan, verified extraction on demand and image preview. No claim of deleted originals.
+- Search for hidden .trashed-* files in shared storage, separate from MediaStore-confirmed trash. Never rename or delete sources.
+- RAW image recovery remains available; direct USB sector access and proactive backups are not part of this release.
+
 ## 0.3.4
 
 - Main cleanup orb starts scanning immediately (Windows opens the folder selector); existing results reopen without discarding selections.

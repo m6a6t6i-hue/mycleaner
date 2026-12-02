@@ -76,7 +76,7 @@ public final class Main extends Activity {
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}
                 worker.execute(()->{boolean leased=false;try{
-                    if(Arrays.asList("versionRestore","versionVault","trashList","screenshotsList","screenshotImage","scanRulesSet","page","equal","zip","document","preview","view","recoveryPreview").contains(op)){OperationService.beginLocal();leased=true;}
+                    if(Arrays.asList("versionRestore","versionVault","trashList","screenshotsList","screenshotImage","scanRulesSet","page","equal","zip","document","preview","view","recoveryPreview","recoveryThumb").contains(op)){OperationService.beginLocal();leased=true;}
                     switch(op){
                         case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
                         case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
@@ -89,6 +89,7 @@ public final class Main extends Activity {
                         case "diskHealth": reply(n,DiskHealth.read(Main.this),null);break;
                         case "wipeCapacity": reply(n,wipe.capacity(),null);break;
 
+                        case "recoveryThumb":reply(n,OperationService.recovery.thumbnail(a.getString(0)),null);break;
                         case "recoveryPreview":
                         case "view": { File selected=op.equals("recoveryPreview")?OperationService.recovery.preview(a.getString(0)):file(a,0);runOnUiThread(()->{if(viewing!=-1){reply(n,false,null);return;}viewing=n;startActivityForResult(new Intent(Main.this,PreviewActivity.class).putExtra("path",selected.getPath()),92);});break; }
                         case "zip":
