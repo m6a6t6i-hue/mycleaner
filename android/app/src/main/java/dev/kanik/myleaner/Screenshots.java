@@ -39,6 +39,25 @@ final class Screenshots {
         }
         return new JSONObject().put("rows",rows);
     }
+    synchronized String image(String id,boolean preview)throws Exception{
+        if(!supported())throw new IOException("Funkcja wymaga Androida 11 lub nowszego.");
+        Entry e=snapshot.get(id);if(e==null)throw new IOException("Nieaktualny wybór plików.");
+        try(Cursor x=c.getContentResolver().query(e.uri,COLS,null,null,null)){
+            if(x==null||!x.moveToFirst()||!e.same(entry(x)))throw new IOException("Plik zmienił się od skanowania.");
+        }
+        int side=preview?1280:192;
+        android.graphics.Bitmap bitmap=c.getContentResolver().loadThumbnail(e.uri,new android.util.Size(side,side),null);
+        try{
+            int w=bitmap.getWidth(),h=bitmap.getHeight();
+            if(Math.max(w,h)>side){
+                float scale=(float)side/Math.max(w,h);
+                android.graphics.Bitmap scaled=android.graphics.Bitmap.createScaledBitmap(bitmap,Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)),true);
+                if(scaled!=bitmap){bitmap.recycle();bitmap=scaled;}
+            }
+            ByteArrayOutputStream out=new ByteArrayOutputStream();if(!bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG,preview?82:68,out))throw new IOException("Nie można wyświetlić obrazu.");
+            return "data:image/jpeg;base64,"+android.util.Base64.encodeToString(out.toByteArray(),android.util.Base64.NO_WRAP);
+        }finally{bitmap.recycle();}
+    }
     synchronized PendingIntent prepare(long cutoff,JSONArray ids)throws Exception{
         checkCutoff(cutoff);if(ids.length()<1||ids.length()>2000)throw new IOException("Zrzuty ekranu: wybierz maksymalnie 2000 plików jednocześnie.");
         pending.clear();Set<String> seen=new HashSet<>();List<Uri> uris=new ArrayList<>();

@@ -21,6 +21,7 @@ final class DeviceScan {
         final long size,time;
         int group=-1;
         String digest,sampleHash;
+        JSONObject cached;
         JSONObject apk;
         final boolean versionEligible,cleanupEligible;
         final StructStat identity;
@@ -55,7 +56,9 @@ final class DeviceScan {
     int folders,skipped,checked,count;
     String phase="Wyszukiwanie plików";
     private final PackageManager packages;
-    DeviceScan(PackageManager packages,Listener listener){this.packages=packages;this.listener=listener;}
+    private final ScanCache cache;
+    int reusedSamples,reusedHashes;
+    DeviceScan(PackageManager packages,Listener listener,ScanCache cache){this.packages=packages;this.listener=listener;this.cache=cache;}
     private JSONObject apkInfo(File file) throws JSONException {
         try {
             PackageInfo info=packages.getPackageArchiveInfo(file.getPath(),Build.VERSION.SDK_INT>=28?PackageManager.GET_SIGNING_CERTIFICATES:PackageManager.GET_SIGNATURES);
@@ -110,7 +113,7 @@ final class DeviceScan {
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(OsConstants.S_ISREG(stat.st_mode)&&f.canRead()){
                     if(!directoryChecked){directoryChecked=true;try{VersionVault.validateScanDirectory(dir);safeDirectory=true;writableDirectory=dir.canWrite();}catch(Exception ignored){}}
-                    Item i=new Item(f,stat,safeDirectory,writableDirectory);
+                    Item i=new Item(f,stat,safeDirectory,writableDirectory);i.cached=cache.match(i);
                     if(TemporaryEngine.partialName(f))try{i.temporary=TemporaryEngine.inspect(f);}catch(Exception ignored){}
                     if(f.getName().toLowerCase(Locale.ROOT).endsWith(".apk"))i.apk=apkInfo(f);
                     items.add(i);if(i.size>0&&!f.getName().startsWith(".")&&!TemporaryEngine.partialName(f))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
@@ -133,8 +136,8 @@ final class DeviceScan {
                 progress(item.path,false);long before=done;
                 try{
                     if(!item.unchanged())throw new IOException();
-                    String sample=ScanFingerprint.read(item.path,item.size,sampleBuffer);
-                    sampledBytes+=ScanFingerprint.BYTES;readBytes(ScanFingerprint.BYTES,item.path);
+                    String sample=ScanCache.value(item.cached,"sample");
+                    if(sample==null){sample=ScanFingerprint.read(item.path,item.size,sampleBuffer);sampledBytes+=ScanFingerprint.BYTES;readBytes(ScanFingerprint.BYTES,item.path);}else{reusedSamples++;}
                     if(!item.unchanged())throw new IOException();
                     item.sampleHash=sample;samples.computeIfAbsent(sample,k->new ArrayList<>()).add(item);
                 }catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
@@ -152,10 +155,18 @@ final class DeviceScan {
             if(list.size()<2)continue;
             for(Item item:list){
                 long before=done;md.reset();
-                try(InputStream in=new FileInputStream(item.path)){
-                    int n;while((n=in.read(left))!=-1){md.update(left,0,n);hashedBytes+=n;readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
-                    if(done-before!=item.size||!item.unchanged())throw new IOException();
-                    String hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);item.digest=hash;
+                try{
+                    String hash=ScanCache.value(item.cached,"digest");
+                    if(!item.unchanged())throw new IOException();
+                    if(hash==null){
+                        try(InputStream in=new FileInputStream(item.path)){
+                            int n;while((n=in.read(left))!=-1){md.update(left,0,n);hashedBytes+=n;readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
+                        }
+                        if(done-before!=item.size)throw new IOException();
+                        hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);
+                    }else reusedHashes++;
+                    if(!item.unchanged())throw new IOException();
+                    item.digest=hash;
                     hashes.computeIfAbsent(hash,k->new ArrayList<>()).add(item);
                 }catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
                 checked++;done=before+item.size;progress(item.path,false);
@@ -173,7 +184,8 @@ final class DeviceScan {
                 done=before+2L*b.size;checked++;progress(b.path,false);
             }group++;
         }
-        JSONObject timings=new JSONObject().put("metadataMs",metadataMs).put("sampleMs",sampleMs).put("hashMs",hashMs).put("compareMs",SystemClock.elapsedRealtime()-compareStart).put("sampledBytes",sampledBytes).put("hashedBytes",hashedBytes).put("comparedBytes",comparedBytes).put("totalMs",SystemClock.elapsedRealtime()-scanStart);
+        cache.save(items);for(Item item:items)item.cached=null;
+        JSONObject timings=new JSONObject().put("reusedSamples",reusedSamples).put("reusedHashes",reusedHashes).put("metadataMs",metadataMs).put("sampleMs",sampleMs).put("hashMs",hashMs).put("compareMs",SystemClock.elapsedRealtime()-compareStart).put("sampledBytes",sampledBytes).put("hashedBytes",hashedBytes).put("comparedBytes",comparedBytes).put("totalMs",SystemClock.elapsedRealtime()-scanStart);
         android.util.Log.i("MyleanScan",timings.toString());
         return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("timings",timings);
     }

@@ -27,6 +27,7 @@ public final class Main extends Activity {
     private boolean riskAccepted(){return RISK_REVISION.equals(getPreferences(0).getString("acceptedRisk",""));}
     private int pending=-1, viewing=-1;
     private String pendingKind="scan";
+    private JSONArray pendingScanArgs=new JSONArray();
     private int imageRequest=-1;
     private int screenshotRequest=-1;
     private final Screenshots screenshots=new Screenshots(this);
@@ -59,14 +60,14 @@ public final class Main extends Activity {
                 if("operationCancel".equals(op)||"cleanupCancel".equals(op)||"wipeCancel".equals(op)){OperationService.cancel();reply(n,true,null);return;}
                 if("screenshotsTrash".equals(op)){runOnUiThread(()->trashScreenshots(n,a));return;}
                 if("openDownloadPage".equals(op)){runOnUiThread(()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://myappz.kanik.dev/myleaner/")));reply(n,true,null);}catch(Exception ex){reply(n,null,ex.getMessage());}});return;}
-                if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op));return;}
+                if("scan".equals(op)||"recoveryScan".equals(op)){runOnUiThread(()->requestScan(n,op,a));return;}
                 if("recoveryImageScan".equals(op)||"recoveryImageCopy".equals(op)){runOnUiThread(()->pickImage(n,op,a));return;}
                 if("benchmarkStart".equals(op)){runOnUiThread(()->startOperation(n,"benchmark",a));return;}
                 if("recoveryCopy".equals(op)){runOnUiThread(()->startOperation(n,op,a));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}
                 worker.execute(()->{boolean leased=false;try{
-                    if(Arrays.asList("versionRestore","versionVault","trashList","screenshotsList","page","equal","zip","document","preview","view","recoveryPreview").contains(op)){OperationService.beginLocal();leased=true;}
+                    if(Arrays.asList("versionRestore","versionVault","trashList","screenshotsList","screenshotImage","page","equal","zip","document","preview","view","recoveryPreview").contains(op)){OperationService.beginLocal();leased=true;}
                     switch(op){
                         case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
                         case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
@@ -94,6 +95,7 @@ public final class Main extends Activity {
                         case "systemMetrics":reply(n,SystemMetrics.read(Main.this),null);break;
                         case "checkUpdate":reply(n,SystemMetrics.checkUpdate(),null);break;
                         case "screenshotsList":if(!allowed())throw new IOException("Brak dostępu.");reply(n,screenshots.list(Long.parseLong(a.getString(0))),null);break;
+                        case "screenshotImage":if(!allowed())throw new IOException("Brak dostępu.");reply(n,screenshots.image(a.getString(0),"preview".equals(a.optString(1))),null);break;
                         case "capacity":{File disk=Environment.getExternalStorageDirectory();
                             reply(n,new JSONObject().put("label","Pamięć telefonu").put("total",disk.getTotalSpace()).put("free",disk.getUsableSpace()),null);break;}
 
@@ -112,9 +114,9 @@ public final class Main extends Activity {
     }
     private File file(JSONArray args,int index)throws Exception {return OperationService.files.get(args.getInt(index)).path;}
     private boolean allowed(){return OperationService.allowed(this);}
-    private void requestScan(int n,String kind){
+    private void requestScan(int n,String kind,JSONArray args){
         if(pending!=-1||screenshotRequest!=-1||imageRequest!=-1){reply(n,null,"Skan już trwa.");return;}
-        pending=n;pendingKind=kind;
+        pending=n;pendingKind=kind;pendingScanArgs=args;
         if(allowed()){startScan();return;}
         try {
             if(Build.VERSION.SDK_INT>=30){
@@ -148,7 +150,7 @@ public final class Main extends Activity {
         finally{imageSelection=null;}
     }
     private void startScan(){
-        int n=pending;pending=-1;startOperation(n,pendingKind,new JSONArray());
+        int n=pending;pending=-1;JSONArray args=pendingScanArgs;pendingScanArgs=new JSONArray();startOperation(n,pendingKind,args);
     }
     private void trashScreenshots(int n,JSONArray args){
         if(screenshotRequest!=-1||imageRequest!=-1||pending!=-1||OperationService.busy()||!allowed()){reply(n,null,"Inna operacja już trwa.");return;}

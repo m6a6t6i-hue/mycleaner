@@ -135,3 +135,7 @@ Aktualizacja istniejących węzłów pasków pamięci zamiast ponownego tworzeni
 
 ## 0.2.53 — Android: szybsze skanowanie
 Jedno lstat na wpis katalogu zamiast oddzielnych sprawdzeń typu, rozmiaru i symlinka; cache bezpieczeństwa katalogu na czas jego enumeracji, bez cache przy operacjach destrukcyjnych. Usunięcie powtórnej walidacji wersji podczas skanu. Dla grup jednakowego rozmiaru >=512 KiB trzy próbki 16 KiB (początek, środek, koniec); rozbieżne próbki eliminują odczyt całości, zgodne zawsze przechodzą pełny SHA-256 i porównanie bajtowe. Odróżnianie wersji o tej samej wielkości także po próbce. Pomiar faz i faktycznie odczytanych bajtów w wyniku i logcat MyleanScan. Testy rozbieżności próbek, zmiany poza próbką i rozmiaru. Brak pomiaru na telefonie; bez deklarowanego mnożnika przyspieszenia. Windows bez zmian w silniku skanu w tej iteracji.
+
+
+## 0.2.54 — skan przyrostowy Android i UI
+Cache prywatny, atomowy, do 50 000 rekordów / 32 MiB, rozmiar, ścieżka, dev/inode, ctime/mtime i data modyfikacji. Ponowna enumeracja zawsze; cache tylko próbek i hashy, nie zatwierdzeń usunięcia. Porównanie bajtowe nadal obowiązuje. Pełny skan omija cache i odbudowuje go. UI: przyciski szybkiego i pełnego skanu, statystyki cache, stan pomarańczowy po 3 dniach, wykres usuniętych danych, oś wersji, galeria zrzutów ze stronicowaniem i podglądem MediaStore. Domyślna selekcja zrzutów pusta. Android tylko cache; Windows nadal pełny skan. Dalsze UI: minimalizacja skanu, wykluczenia, gesty, menu kontekstowe i natywne ikony wymagają osobnych zmian.

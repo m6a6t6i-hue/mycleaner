@@ -123,9 +123,10 @@ public final class OperationService extends Service {
         if(Build.VERSION.SDK_INT>=30){for(StorageVolume v:getSystemService(StorageManager.class).getStorageVolumes()){File root=v.getDirectory();if(root!=null&&(Environment.MEDIA_MOUNTED.equals(v.getState())||Environment.MEDIA_MOUNTED_READ_ONLY.equals(v.getState())))roots.add(root);}}
         else{for(File dir:getExternalFilesDirs(null)){if(dir==null)continue;File root=dir;for(int i=0;i<4&&root!=null;i++)root=root.getParentFile();if(root!=null)roots.add(root);}}
         if(roots.isEmpty())throw new IOException("Brak dostępnej pamięci.");
-        DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p));
+        boolean full="full".equals(j.args.optString(0));
+        DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),new ScanCache(getCacheDir(),full));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
-        files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId);long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
+        files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental");long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
         history("scan",bytes,files.size(),result.optInt("skipped")>0?"partial":"ok");return result;
     }
     private void history(String kind,long bytes,int count,String status){
