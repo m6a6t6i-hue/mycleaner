@@ -303,7 +303,7 @@ assert adb("shell","sha256sum",oldpath).split()[0]==hashlib.sha256(b"Old version
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 print("Version quarantine and restore preserve both unique contents.")
 
-# Default plan must delete the old revision and empty the available trash in one operation.
+# Explicitly select a different revision and trash, then run one combined operation.
 trashpath="/data/media/0/Android/.Trash/QA/trash-proof.txt"
 with tempfile.TemporaryDirectory() as folder:
     trashfixture=Path(folder)/"trash-proof.txt"
@@ -323,6 +323,15 @@ with tempfile.TemporaryDirectory() as folder:
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-keep.tmp")
 find("Wróć",tap=True,exact=True)
 find(("Skanuj","Rozpocznij skanowanie"),tap=True,exact=True)
+find("Wersje",tap=True,exact=True,scroll=True)
+find("Zobacz wszystkie wersje: qa-story",tap=True,scroll=True)
+find("Bez zmian",scroll=True,exact=True)
+find("Usuń trwale…",tap=True,exact=True,scroll=True)
+find("Wróć do sprzątania",tap=True,scroll=True)
+find("Uwzględnij kategorię: Kosz",exact=True,scroll=True)
+tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
+assert any("Uwzględnij kategorię: Kosz" in (x.get("text",""),x.get("content-desc","")) and x.get("checked")=="false" for x in tree.iter("node")), "Trash must not be preselected"
+find("Uwzględnij kategorię: Kosz",tap=True,exact=True,scroll=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
 find("Usuń qa-old.crdownload",exact=True,scroll=True)
 tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
@@ -366,7 +375,7 @@ assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
 find("Wyniki skanowania",exact=True,scroll=True)
-print("Default cleanup deleted old version and trash, retained latest; home started the next scan directly.")
+print("Explicit cleanup deleted selected old version and trash, retained latest; home started the next scan directly.")
 
 # Recovery is independent of cleanup and preserves sources.
 with tempfile.TemporaryDirectory() as folder:
