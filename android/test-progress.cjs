@@ -150,3 +150,6 @@ assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'}],
 assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-7*day,status:'ok'}],now).fresh,false);
 assert.equal(context.cleanupFreshness([{kind:'cleanup',at:now-day,status:'ok'},{kind:'cleanup',at:now,status:'partial'}],now).fresh,false);
 assert.equal(context.cleanupFreshness([{kind:'scan',at:now,status:'ok'}],now).fresh,false);
+
+const sampledVersions=[{...f('sa','Download/Report.docx'),sampleHash:'one'},{...f('sb','Download/Report (1).docx'),sampleHash:'two'}];
+assert.equal(context.versionFamilies(sampledVersions).length,1);

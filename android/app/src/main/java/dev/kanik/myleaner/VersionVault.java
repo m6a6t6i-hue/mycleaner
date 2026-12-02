@@ -62,8 +62,14 @@ final class VersionVault {
         return Base64.encodeToString(md.digest(),Base64.NO_WRAP);
     }
     static void validateLocation(File path)throws IOException{
-        CleanupEngine.validatePath(path);
-        for(File p=path.getParentFile();p!=null&&!p.equals(Environment.getExternalStorageDirectory().getCanonicalFile());p=p.getParentFile()){
+        CleanupEngine.validatePath(path);validateProjectAncestors(path.getParentFile());
+    }
+    static void validateScanDirectory(File dir)throws IOException{
+        CleanupEngine.validateScanDirectory(dir);validateProjectAncestors(dir);
+    }
+    private static void validateProjectAncestors(File directory)throws IOException{
+        File root=Environment.getExternalStorageDirectory().getCanonicalFile();
+        for(File p=directory;p!=null&&!p.equals(root);p=p.getParentFile()){
             for(String marker:Arrays.asList(".git","package.json","settings.gradle","settings.gradle.kts","pyproject.toml","ProjectSettings",".svn","Cargo.toml","CMakeLists.txt","go.mod","project.godot","pom.xml","build.gradle","build.gradle.kts"))
                 if(new File(p,marker).exists())throw new IOException("Chroniony katalog projektu.");
         }

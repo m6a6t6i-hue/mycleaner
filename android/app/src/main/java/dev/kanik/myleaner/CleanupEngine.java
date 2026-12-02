@@ -12,17 +12,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 final class CleanupEngine {
     interface Listener {void report(JSONObject progress);}
     private static final Set<String> PUBLIC = new HashSet<>(Arrays.asList("Download","Documents","DCIM","Pictures","Movies","Music","Podcasts","Audiobooks","Recordings"));
-    private static boolean protectedPart(String s){
+    static boolean protectedPart(String s){
         return s.startsWith(".")||Arrays.asList("android","whatsapp","backup","backups","node_modules","windows","appdata","programdata","program files","program files (x86)").contains(s.toLowerCase(Locale.ROOT));
     }
-    static void validatePath(File path)throws IOException{
+    static void validatePath(File path)throws IOException{validatePath(path,false);}
+    static void validateScanDirectory(File dir)throws IOException{validatePath(dir,true);}
+    private static void validatePath(File path,boolean directory)throws IOException{
         File root=Environment.getExternalStorageDirectory().getCanonicalFile();
         String actual=path.getAbsolutePath();
         String canonical=path.getCanonicalPath();
         if(!canonical.equals(actual)||!canonical.startsWith(root.getPath()+File.separator))
             throw new IOException("Ścieżka poza dozwoloną pamięcią lub dowiązanie.");
         String[] parts=canonical.substring(root.getPath().length()+1).split("/");
-        if(parts.length<2||!PUBLIC.contains(parts[0]))throw new IOException("Katalog poza zakresem bezpiecznego sprzątania.");
+        if(parts.length<(directory?1:2)||!PUBLIC.contains(parts[0]))throw new IOException("Katalog poza zakresem bezpiecznego sprzątania.");
         File current=root;
         for(String part:parts){
             if(protectedPart(part))throw new IOException("Chroniona lokalizacja.");

@@ -31,6 +31,8 @@ final class LocaleText {
         EN.put("Szacowanie czasu…","Estimating time…");
         EN.put("Odczytywanie plików…","Reading files…");
         EN.put("Odczytywanie plików","Reading files");
+        EN.put("Wstępne porównanie","Preliminary comparison");
+        EN.put("Porównywanie kopii","Comparing duplicates");
         EN.put("Obejrzano","Reviewed");
         EN.put("Podgląd","Preview");
         EN.put("Zamknij","Close");

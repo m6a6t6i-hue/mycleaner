@@ -79,6 +79,8 @@ jobs:
         run: |
           javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/VersionSafety.java android/VersionSafetyTest.java
           java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.VersionSafetyTest
+          javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/ScanFingerprint.java android/ScanFingerprintTest.java
+          java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.ScanFingerprintTest
       - name: Test read-only RAW carving
         run: |
           javac -d "$RUNNER_TEMP/carver" android/app/src/main/java/dev/kanik/myleaner/RawCarver.java android/RawCarverTest.java

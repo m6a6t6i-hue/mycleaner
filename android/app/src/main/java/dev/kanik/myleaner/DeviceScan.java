@@ -20,18 +20,15 @@ final class DeviceScan {
         final File path;
         final long size,time;
         int group=-1;
-        String digest;
+        String digest,sampleHash;
         JSONObject apk;
         final boolean versionEligible,cleanupEligible;
         final StructStat identity;
         TemporaryEngine.Snapshot temporary;
-        Item(File file){
-            path=file;size=file.length();time=file.lastModified();
-            StructStat s=null;try{s=Os.lstat(file.getPath());}catch(Exception ignored){}
-            identity=s;
-            boolean safe=false;try{VersionVault.validateLocation(file);safe=regular(s)&&s.st_size==size&&!TemporaryEngine.partialName(file);}catch(Exception ignored){}
-            cleanupEligible=safe;
-            versionEligible=safe&&VersionVault.eligible(file);
+        Item(File file,StructStat s,boolean safeDirectory,boolean writableDirectory){
+            path=file;size=s.st_size;time=file.lastModified();identity=s;
+            cleanupEligible=safeDirectory&&regular(s)&&!CleanupEngine.protectedPart(file.getName())&&!TemporaryEngine.partialName(file);
+            versionEligible=cleanupEligible&&writableDirectory&&VersionVault.FORMATS.contains(VersionVault.ext(file));
         }
         static boolean regular(StructStat s){return s!=null&&OsConstants.S_ISREG(s.st_mode)&&s.st_nlink==1;}
         boolean unchanged(){try{StructStat s=Os.lstat(path.getPath());return regular(identity)&&regular(s)&&identity.st_dev==s.st_dev&&identity.st_ino==s.st_ino&&identity.st_ctime==s.st_ctime&&identity.st_mtime==s.st_mtime&&s.st_size==size&&path.lastModified()==time;}catch(Exception e){return false;}}
@@ -48,13 +45,13 @@ final class DeviceScan {
         JSONObject json(int i)throws JSONException{
             VersionSafety.Release release=release();
             return new JSONObject().put("cleanupEligible",cleanupEligible).put("versionKey",release==null?JSONObject.NULL:release.key).put("versionNumber",release==null?JSONObject.NULL:release.number).put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
-                .put("apk",apk).put("temporaryEligible",temporary!=null).put("versionEligible",versionEligible).put("hash",digest).put("size",size).put("time",time).put("group",group);
+                .put("apk",apk).put("temporaryEligible",temporary!=null).put("versionEligible",versionEligible).put("hash",digest).put("sampleHash",sampleHash).put("size",size).put("time",time).put("group",group);
         }
     }
     final List<Item> items=new ArrayList<>();
     final Listener listener;
     final byte[] left=new byte[131072],right=new byte[left.length];
-    long last=-1000,start,done,budget,consumed;
+    long last=-1000,start,done,budget,consumed,sampledBytes,hashedBytes,comparedBytes;
     int folders,skipped,checked,count;
     String phase="Wyszukiwanie plików";
     private final PackageManager packages;
@@ -95,37 +92,68 @@ final class DeviceScan {
     }
     void readBytes(int n,File f)throws Exception {consumed+=n;done+=n;progress(f,false);}
     JSONObject run(List<File> roots)throws Exception {
-        ArrayDeque<File> dirs=new ArrayDeque<>();Set<String> seen=new HashSet<>();
+        long scanStart=SystemClock.elapsedRealtime();ArrayDeque<File> dirs=new ArrayDeque<>();Set<String> seen=new HashSet<>();
         for(File root:roots)if(seen.add(root.getCanonicalPath()))dirs.add(root);
         Map<Long,List<Item>> sizes=new HashMap<>();progress(null,true);
         while(!dirs.isEmpty()){
             File dir=dirs.removeLast();folders++;progress(dir,false);File[] children=dir.listFiles();
             if(children==null){skipped++;continue;}
+            boolean directoryChecked=false,safeDirectory=false,writableDirectory=false;
             for(File f:children){
                 progress(dir,false);
-                if(Files.isSymbolicLink(f.toPath())){skipped++;continue;}
-                if(f.isDirectory()){
+                StructStat stat;
+                try{stat=Os.lstat(f.getPath());}catch(Exception ex){skipped++;continue;}
+                if(OsConstants.S_ISLNK(stat.st_mode)){skipped++;continue;}
+                if(OsConstants.S_ISDIR(stat.st_mode)){
                     String name=f.getName();File parent=f.getParentFile();
                     if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){skipped++;continue;}
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
-                }else if(f.isFile()&&f.canRead()){
-                    Item i=new Item(f);
+                }else if(OsConstants.S_ISREG(stat.st_mode)&&f.canRead()){
+                    if(!directoryChecked){directoryChecked=true;try{VersionVault.validateScanDirectory(dir);safeDirectory=true;writableDirectory=dir.canWrite();}catch(Exception ignored){}}
+                    Item i=new Item(f,stat,safeDirectory,writableDirectory);
                     if(TemporaryEngine.partialName(f))try{i.temporary=TemporaryEngine.inspect(f);}catch(Exception ignored){}
                     if(f.getName().toLowerCase(Locale.ROOT).endsWith(".apk"))i.apk=apkInfo(f);
                     items.add(i);if(i.size>0&&!f.getName().startsWith(".")&&!TemporaryEngine.partialName(f))sizes.computeIfAbsent(i.size,k->new ArrayList<>()).add(i);
                 }else skipped++;
             }
         }
-        Map<String,List<Item>> hashes=new HashMap<>();MessageDigest md=MessageDigest.getInstance("SHA-256");
-        long maximumVerify=0;
-        for(List<Item> list:sizes.values())if(list.size()>1){long size=list.get(0).size;budget+=size*list.size();maximumVerify+=2L*size*(list.size()-1);count+=list.size();}
-        budget+=maximumVerify;start=SystemClock.elapsedRealtime();phase="Odczytywanie plików";progress(null,true);
+        long metadataMs=SystemClock.elapsedRealtime()-scanStart;
+        List<List<Item>> candidates=new ArrayList<>();
+        for(List<Item> list:sizes.values())if(list.size()>1){
+            long size=list.get(0).size;
+            if(ScanFingerprint.useSample(size)){budget+=ScanFingerprint.BYTES*list.size();count+=list.size();}
+            else candidates.add(list);
+        }
+        start=SystemClock.elapsedRealtime();phase="Wstępne porównanie";progress(null,true);
+        byte[] sampleBuffer=new byte[ScanFingerprint.BLOCK];
         for(List<Item> list:sizes.values()){
+            if(list.size()<2||!ScanFingerprint.useSample(list.get(0).size))continue;
+            Map<String,List<Item>> samples=new HashMap<>();
+            for(Item item:list){
+                progress(item.path,false);long before=done;
+                try{
+                    if(!item.unchanged())throw new IOException();
+                    String sample=ScanFingerprint.read(item.path,item.size,sampleBuffer);
+                    sampledBytes+=ScanFingerprint.BYTES;readBytes(ScanFingerprint.BYTES,item.path);
+                    if(!item.unchanged())throw new IOException();
+                    item.sampleHash=sample;samples.computeIfAbsent(sample,k->new ArrayList<>()).add(item);
+                }catch(InterruptedIOException ex){throw ex;}catch(IOException ex){skipped++;}
+                checked++;done=before+ScanFingerprint.BYTES;progress(item.path,false);
+            }
+            for(List<Item> matches:samples.values())if(matches.size()>1)candidates.add(matches);
+        }
+        long sampleMs=SystemClock.elapsedRealtime()-scanStart-metadataMs;
+        sizes.clear();budget=done;count=checked=0;
+        Map<String,List<Item>> hashes=new HashMap<>();MessageDigest md=MessageDigest.getInstance("SHA-256");
+        for(List<Item> list:candidates){budget+=list.get(0).size*list.size();count+=list.size();}
+        phase="Odczytywanie plików";progress(null,true);
+        long hashStart=SystemClock.elapsedRealtime();
+        for(List<Item> list:candidates){
             if(list.size()<2)continue;
             for(Item item:list){
                 long before=done;md.reset();
                 try(InputStream in=new FileInputStream(item.path)){
-                    int n;while((n=in.read(left))!=-1){md.update(left,0,n);readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
+                    int n;while((n=in.read(left))!=-1){md.update(left,0,n);hashedBytes+=n;readBytes(n,item.path);if(done-before>item.size)throw new IOException();}
                     if(done-before!=item.size||!item.unchanged())throw new IOException();
                     String hash=Base64.encodeToString(md.digest(),Base64.NO_WRAP);item.digest=hash;
                     hashes.computeIfAbsent(hash,k->new ArrayList<>()).add(item);
@@ -133,9 +161,9 @@ final class DeviceScan {
                 checked++;done=before+item.size;progress(item.path,false);
             }
         }
-        sizes.clear();budget=done;count=checked=0;
+        long hashMs=SystemClock.elapsedRealtime()-hashStart;candidates.clear();budget=done;count=checked=0;
         for(List<Item> g:hashes.values()){budget+=2L*g.get(0).size*(g.size()-1);count+=g.size()-1;}
-        phase="Porównywanie kopii";progress(null,true);int group=0;
+        phase="Porównywanie kopii";progress(null,true);int group=0;long compareStart=SystemClock.elapsedRealtime();
         for(List<Item> g:hashes.values()){
             Item a=g.get(0);
             for(int i=1;i<g.size();i++){
@@ -145,12 +173,14 @@ final class DeviceScan {
                 done=before+2L*b.size;checked++;progress(b.path,false);
             }group++;
         }
-        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped);
+        JSONObject timings=new JSONObject().put("metadataMs",metadataMs).put("sampleMs",sampleMs).put("hashMs",hashMs).put("compareMs",SystemClock.elapsedRealtime()-compareStart).put("sampledBytes",sampledBytes).put("hashedBytes",hashedBytes).put("comparedBytes",comparedBytes).put("totalMs",SystemClock.elapsedRealtime()-scanStart);
+        android.util.Log.i("MyleanScan",timings.toString());
+        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("timings",timings);
     }
     boolean equal(Item a,Item b)throws Exception{
         if(!a.unchanged()||!b.unchanged())return false;
         long read=0;try(InputStream x=new FileInputStream(a.path);InputStream y=new FileInputStream(b.path)){
-            while(true){int n=Main.fill(x,left),m=Main.fill(y,right);readBytes(n+m,b.path);
+            while(true){int n=Main.fill(x,left),m=Main.fill(y,right);comparedBytes+=n+m;readBytes(n+m,b.path);
                 if(n!=m)return false;for(int i=0;i<n;i++)if(left[i]!=right[i])return false;if(n==0)break;read+=n;if(read>a.size)return false;}
         }
         return read==a.size&&a.unchanged()&&b.unchanged();

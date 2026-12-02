@@ -131,3 +131,7 @@ Android: token konkretnego skanu wymagany przy stronicowaniu i rozpoczęciu sprz
 
 ## 0.2.52 — główne menu i stabilne wskaźniki
 Aktualizacja istniejących węzłów pasków pamięci zamiast ponownego tworzenia przy każdej zmianie wolnych bajtów. Usunięcie animacji wejścia ze wskaźników pojemności. Główna akcja Sprzątanie jako duży centralny okrąg na PC i Androidzie; zielona przez 7 dni od udanego sprzątania, czerwona przy braku, przekroczeniu terminu, anulowaniu lub częściowym wyniku. Kolor oparty na agregacie historii sprzątania (nowy zapis natywny Android), nie na skanowaniu ani szacowanym odzysku. Nie oznacza braku wszystkich zbędnych plików. Stare wpisy bez agregatu nie potwierdzają pełnej operacji. PL/EN i testy aktualizacji paska, okręgu oraz historii.
+
+
+## 0.2.53 — Android: szybsze skanowanie
+Jedno lstat na wpis katalogu zamiast oddzielnych sprawdzeń typu, rozmiaru i symlinka; cache bezpieczeństwa katalogu na czas jego enumeracji, bez cache przy operacjach destrukcyjnych. Usunięcie powtórnej walidacji wersji podczas skanu. Dla grup jednakowego rozmiaru >=512 KiB trzy próbki 16 KiB (początek, środek, koniec); rozbieżne próbki eliminują odczyt całości, zgodne zawsze przechodzą pełny SHA-256 i porównanie bajtowe. Odróżnianie wersji o tej samej wielkości także po próbce. Pomiar faz i faktycznie odczytanych bajtów w wyniku i logcat MyleanScan. Testy rozbieżności próbek, zmiany poza próbką i rozmiaru. Brak pomiaru na telefonie; bez deklarowanego mnożnika przyspieszenia. Windows bez zmian w silniku skanu w tej iteracji.
