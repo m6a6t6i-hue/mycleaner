@@ -12,7 +12,6 @@ final class TrashEngine {
     TrashEngine(Context c){context=c.getApplicationContext();}
     void reset(){trashSnapshot.clear();}
     private boolean trashLocation(File f,boolean vendor)throws IOException{
-        try{if(ScanRules.load(context).contains(f))return false;}catch(Exception ex){throw new IOException("Nie można sprawdzić wykluczeń.",ex);}
         File root=Environment.getExternalStorageDirectory().getCanonicalFile();
         String path=f.getAbsolutePath();
         if(!path.equals(f.getCanonicalPath())||!path.startsWith(root.getPath()+File.separator)||!f.isFile())return false;
@@ -28,7 +27,8 @@ final class TrashEngine {
         return true;
     }
     JSONObject trashList() throws JSONException {
-        Map<String,JSONObject> rows=new LinkedHashMap<>();
+        Map<String,JSONObject> rows=new LinkedHashMap<>();ScanRules rules;
+        try{rules=ScanRules.load(context);}catch(Exception ex){throw new JSONException("Nie można sprawdzić wykluczeń.");}
         trashSnapshot.clear();boolean queried=false;
         if(Build.VERSION.SDK_INT>=30&&OperationService.allowed(context)){
             String volume=android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY;
@@ -40,7 +40,7 @@ final class TrashEngine {
                     while(c.moveToNext()){
                         String path=c.getString(3);if(path==null||c.getInt(4)!=1)continue;
                         File f=new File(path);try{
-                            if(!trashLocation(f,false)||f.length()<=0||f.length()!=c.getLong(2))continue;
+                            if(rules.contains(f)||!trashLocation(f,false)||f.length()<=0||f.length()!=c.getLong(2))continue;
                             JSONObject row=new JSONObject().put("id","media:"+c.getLong(0)).put("name",c.getString(1)).put("path",path).put("size",f.length()).put("time",f.lastModified()).put("deletable",true);
                             rows.put(path,row);
                         }catch(IOException ignored){}
@@ -52,7 +52,7 @@ final class TrashEngine {
             File f=item.path;String path=f.getAbsolutePath();
             if(item.size<=0||!path.contains("/Android/.Trash/")||f.getName().startsWith("."))continue;
             try{
-                if(!trashLocation(f,true)||!item.unchanged()||!f.getParentFile().canWrite())continue;
+                if(rules.contains(f)||!trashLocation(f,true)||!item.unchanged()||!f.getParentFile().canWrite())continue;
                 rows.putIfAbsent(path,new JSONObject().put("id","file:"+UUID.randomUUID()).put("name",f.getName()).put("path",path).put("size",item.size).put("time",item.time).put("deletable",true));
             }catch(IOException ignored){}
         }
@@ -65,7 +65,7 @@ final class TrashEngine {
         JSONObject row=trashSnapshot.remove(id);
         if(row==null)throw new IOException("Wpis kosza nie należy do aktualnego skanu.");
         File f=new File(row.getString("path"));long size=row.getLong("size");boolean vendor=id.startsWith("file:");
-        if(!trashLocation(f,vendor)||f.length()!=size||f.lastModified()!=row.getLong("time"))
+        if(ScanRules.load(context).contains(f)||!trashLocation(f,vendor)||f.length()!=size||f.lastModified()!=row.getLong("time"))
             throw new IOException("Plik kosza zmienił się albo został przywrócony.");
         if(vendor){
             java.nio.file.Files.delete(f.toPath());return size;

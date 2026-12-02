@@ -99,7 +99,7 @@ class Files
     static FileStream Open(string p)=>new(p,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
     public object Scan(string folder,bool full=false,string rulesJson="[]") {
         var clock=System.Diagnostics.Stopwatch.StartNew();
-        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0,excluded=0;long hashedBytes=0;var rules=new WindowsScanRules(rulesJson);
+        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0,excluded=0,protectedCount=0;long hashedBytes=0;var rules=new WindowsScanRules(rulesJson);
         var cache=new WindowsScanCache(root,full);full=full||!cache.Available(root);
         var dirs=new Stack<string>(); dirs.Push(root);
         bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
@@ -107,11 +107,11 @@ class Files
             var dir=dirs.Pop();
             try {
                 if(rules.Contains(dir)){excluded++;continue;}
-                if(Unsafe(dir)) {excluded++;continue;}
-                if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {skipped++;continue;}
+                if(Unsafe(dir)) {protectedCount++;continue;}
+                if (Directory.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,".git")) || File.Exists(Path.Combine(dir,"package.json")) || File.Exists(Path.Combine(dir,"settings.gradle")) || File.Exists(Path.Combine(dir,"pyproject.toml")) || Directory.Exists(Path.Combine(dir,"ProjectSettings"))) {protectedCount++;continue;}
                 foreach(string p in Directory.GetFileSystemEntries(dir)) try {
                     if(rules.Contains(p)){excluded++;continue;}
-                    if(!Plain(p)){skipped++;continue;}
+                    if(!Plain(p)){protectedCount++;continue;}
                     if(Directory.Exists(p)){dirs.Push(p);continue;}
                     var f=new FileInfo(p);using var stream=Open(p);
                     string id=Guid.NewGuid().ToString("N");
@@ -130,7 +130,7 @@ class Files
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
-        cache.Save();return new {files=items.Values.ToArray(),skipped,excluded,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
+        cache.Save();return new {files=items.Values.ToArray(),skipped,excluded,protectedCount,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
     }
     public string DiskRoot=>Path.GetPathRoot(root.Length>0?root:Environment.SystemDirectory)!;
     public void ResetScan(){items.Clear();identities.Clear();}

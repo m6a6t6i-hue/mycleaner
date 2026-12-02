@@ -128,11 +128,11 @@ public final class OperationService extends Service {
         DeviceScan scan=new DeviceScan(getPackageManager(),p->publish(j,p),cache,ScanRules.load(this));
         JSONObject result=scan.run(roots);if(j.stop.get())throw new InterruptedIOException("Skan zatrzymany.");
         files=Collections.unmodifiableList(scan.items);scanId=j.id;result.put("scanId",scanId).put("scanMode",full?"full":"incremental");long bytes=0;for(DeviceScan.Item f:files)bytes+=f.size;
-        history("scan",bytes,files.size(),"ok",result.optInt("skipped"),result.optInt("excluded"));return result;
+        history("scan",bytes,files.size(),"ok",result.optInt("skipped"),result.optInt("excluded"),result.optInt("protectedCount"));return result;
     }
-    private void history(String kind,long bytes,int count,String status){history(kind,bytes,count,status,0,0);}
-    private void history(String kind,long bytes,int count,String status,int skipped,int excluded){
-        try{SharedPreferences prefs=getSharedPreferences("Main",MODE_PRIVATE);JSONArray old=new JSONArray(prefs.getString("operationHistory","[]"));JSONArray next=new JSONArray().put(new JSONObject().put("kind",kind).put("at",System.currentTimeMillis()).put("bytes",bytes).put("count",count).put("status",status).put("skipped",skipped).put("excluded",excluded));for(int i=0;i<Math.min(49,old.length());i++)next.put(old.get(i));prefs.edit().putString("operationHistory",next.toString()).commit();}catch(Exception ex){android.util.Log.w("MyleanOperations","History",ex);}
+    private void history(String kind,long bytes,int count,String status){history(kind,bytes,count,status,0,0,0);}
+    private void history(String kind,long bytes,int count,String status,int skipped,int excluded,int protectedCount){
+        try{SharedPreferences prefs=getSharedPreferences("Main",MODE_PRIVATE);JSONArray old=new JSONArray(prefs.getString("operationHistory","[]"));JSONArray next=new JSONArray().put(new JSONObject().put("kind",kind).put("at",System.currentTimeMillis()).put("bytes",bytes).put("count",count).put("status",status).put("skipped",skipped).put("excluded",excluded).put("protectedCount",protectedCount));for(int i=0;i<Math.min(49,old.length());i++)next.put(old.get(i));prefs.edit().putString("operationHistory",next.toString()).commit();}catch(Exception ex){android.util.Log.w("MyleanOperations","History",ex);}
     }
     private void cleanupProgress(Job j,int done,int total,String phase,long bytes)throws JSONException{publish(j,new JSONObject().put("done",done).put("total",total).put("phase",phase).put("bytes",bytes));}
     private JSONObject cleanup(Job j)throws Exception{

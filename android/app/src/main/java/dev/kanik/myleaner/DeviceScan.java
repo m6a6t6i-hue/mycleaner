@@ -58,7 +58,7 @@ final class DeviceScan {
     private final PackageManager packages;
     private final ScanCache cache;
     private final ScanRules rules;
-    long verifiedCopyBytes;int verifiedCopies,excluded;
+    long verifiedCopyBytes;int verifiedCopies,excluded,protectedCount;
     int reusedSamples,reusedHashes;
     DeviceScan(PackageManager packages,Listener listener,ScanCache cache,ScanRules rules){this.packages=packages;this.listener=listener;this.cache=cache;this.rules=rules;}
     private JSONObject apkInfo(File file) throws JSONException {
@@ -93,7 +93,7 @@ final class DeviceScan {
         long eta=rate>0&&now-start>=600?(long)Math.ceil(Math.max(0,budget-done)/rate):-1;
         listener.report(new JSONObject().put("phase",phase).put("path",f==null?"":f.getAbsolutePath())
             .put("files",items.size()).put("folders",folders).put("checked",checked).put("count",count)
-            .put("done",done).put("budget",budget).put("eta",eta).put("verifiedCopyBytes",verifiedCopyBytes).put("verifiedCopies",verifiedCopies).put("reusedHashes",reusedHashes).put("excluded",excluded));
+            .put("done",done).put("budget",budget).put("eta",eta).put("verifiedCopyBytes",verifiedCopyBytes).put("verifiedCopies",verifiedCopies).put("reusedHashes",reusedHashes).put("excluded",excluded).put("protectedCount",protectedCount));
     }
     void readBytes(int n,File f)throws Exception {consumed+=n;done+=n;progress(f,false);}
     JSONObject run(List<File> roots)throws Exception {
@@ -109,10 +109,10 @@ final class DeviceScan {
                 if(rules.contains(f)){excluded++;continue;}
                 StructStat stat;
                 try{stat=Os.lstat(f.getPath());}catch(Exception ex){skipped++;continue;}
-                if(OsConstants.S_ISLNK(stat.st_mode)){excluded++;continue;}
+                if(OsConstants.S_ISLNK(stat.st_mode)){protectedCount++;continue;}
                 if(OsConstants.S_ISDIR(stat.st_mode)){
                     String name=f.getName();File parent=f.getParentFile();
-                    if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){excluded++;continue;}
+                    if(name.equals(".git")||name.equals(".myleaner-quarantine")||(parent.getName().equals("Android")&&(name.equals("data")||name.equals("obb")))){protectedCount++;continue;}
                     if(seen.add(f.getCanonicalPath()))dirs.add(f);
                 }else if(OsConstants.S_ISREG(stat.st_mode)&&f.canRead()){
                     if(!directoryChecked){directoryChecked=true;try{VersionVault.validateScanDirectory(dir);safeDirectory=true;writableDirectory=dir.canWrite();}catch(Exception ignored){}}
@@ -190,7 +190,7 @@ final class DeviceScan {
         cache.save(items);for(Item item:items)item.cached=null;
         JSONObject timings=new JSONObject().put("reusedSamples",reusedSamples).put("reusedHashes",reusedHashes).put("metadataMs",metadataMs).put("sampleMs",sampleMs).put("hashMs",hashMs).put("compareMs",SystemClock.elapsedRealtime()-compareStart).put("sampledBytes",sampledBytes).put("hashedBytes",hashedBytes).put("comparedBytes",comparedBytes).put("totalMs",SystemClock.elapsedRealtime()-scanStart);
         android.util.Log.i("MyleanScan",timings.toString());
-        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("excluded",excluded).put("timings",timings);
+        return new JSONObject().put("root","Pamięć urządzenia").put("count",items.size()).put("skipped",skipped).put("excluded",excluded).put("protectedCount",protectedCount).put("timings",timings);
     }
     boolean equal(Item a,Item b)throws Exception{
         if(!a.unchanged()||!b.unchanged())return false;
