@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- Restore the circular green cleanup button in the main menu with a continuous breathing halo, rotating light ring, sheen sweep and press feedback. Preserve the hit target and reduced-motion accessibility.
+- Regression checks for both Android and Windows home layouts and cleanup history states.
+
 ## 0.4.2
 
 - Integrate supplied six vector animations in both platform builds, with static reduced-motion frames, localized scan button labels and phase-specific operation art. Retain the main circular cleanup control and real progress metrics.
