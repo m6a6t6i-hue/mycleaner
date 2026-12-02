@@ -29,7 +29,7 @@ final class Screenshots {
     static final String[] COLS={"_id","_display_name","relative_path","_size","date_modified","generation_modified","is_trashed","is_pending"};
     Entry entry(Cursor x){
         if(x.getInt(6)!=0||x.getInt(7)!=0||!screenshot(x.getString(2),x.getString(1))||x.getLong(3)<=0||x.getLong(4)<=0)return null;
-        String id=x.getString(0);return new Entry(id,ContentUris.withAppendedId(collection(),x.getLong(0)),x.getString(1),x.getString(2),x.getLong(3),x.getLong(4)*1000,x.getLong(5));
+        String id=x.getString(0)+":"+x.getLong(5);return new Entry(id,ContentUris.withAppendedId(collection(),x.getLong(0)),x.getString(1),x.getString(2),x.getLong(3),x.getLong(4)*1000,x.getLong(5));
     }
     void checkCutoff(long cutoff)throws IOException{if(!supported())throw new IOException("Funkcja wymaga Androida 11 lub nowszego.");if(cutoff<=0||cutoff>System.currentTimeMillis())throw new IOException("Nieprawidłowa data.");}
     synchronized JSONObject list(long cutoff)throws Exception{

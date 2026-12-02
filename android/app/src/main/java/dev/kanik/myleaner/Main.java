@@ -65,7 +65,8 @@ public final class Main extends Activity {
                 if("recoveryCopy".equals(op)){runOnUiThread(()->startOperation(n,op,a));return;}
                 if("cleanupStart".equals(op)||"wipeStart".equals(op)){runOnUiThread(()->startOperation(n,op.equals("cleanupStart")?"cleanup":"wipe",a));return;}
                 if(OperationService.busy()&&!Arrays.asList("themeGet","themeSet","historyGet","capacity").contains(op)){reply(n,null,"Trwa operacja w tle.");return;}
-                worker.execute(()->{try{
+                worker.execute(()->{boolean leased=false;try{
+                    if(Arrays.asList("versionRestore","versionVault","trashList","screenshotsList","page","equal","zip","document","preview","view","recoveryPreview").contains(op)){OperationService.beginLocal();leased=true;}
                     switch(op){
                         case "themeGet": reply(n,new JSONObject().put("mode",getPreferences(0).getString("theme","system")).put("dark",darkSystem()),null);break;
                         case "themeSet": {String mode=a.getString(0);if(!Arrays.asList("system","light","dark").contains(mode))throw new IOException("Nieznany motyw.");getPreferences(0).edit().putString("theme",mode).apply();reply(n,true,null);break;}
@@ -105,14 +106,14 @@ public final class Main extends Activity {
                         case "vault": reply(n,new JSONArray(),null);break;
                         default:reply(n,null,"Brak potwierdzonej możliwości przywrócenia.");
                     }
-                }catch(Exception ex){if(op.startsWith("version"))android.util.Log.e("MyleanVault",op,ex);reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}});
+                }catch(Exception ex){if(op.startsWith("version"))android.util.Log.e("MyleanVault",op,ex);reply(n,null,ex.getMessage()==null?"Operacja nieudana.":ex.getMessage());}finally{if(leased)OperationService.endLocal();}});
             }catch(JSONException ignored){}
         }
     }
     private File file(JSONArray args,int index)throws Exception {return OperationService.files.get(args.getInt(index)).path;}
     private boolean allowed(){return OperationService.allowed(this);}
     private void requestScan(int n,String kind){
-        if(pending!=-1||screenshotRequest!=-1){reply(n,null,"Skan już trwa.");return;}
+        if(pending!=-1||screenshotRequest!=-1||imageRequest!=-1){reply(n,null,"Skan już trwa.");return;}
         pending=n;pendingKind=kind;
         if(allowed()){startScan();return;}
         try {
@@ -129,7 +130,7 @@ public final class Main extends Activity {
         if(allowed())startScan();else{int n=pending;pending=-1;reply(n,null,"Pełny skan wymaga dostępu do plików w pamięci urządzenia.");}
     }
     private void pickImage(int n,String kind,JSONArray args){
-        if(imageRequest!=-1||OperationService.busy()){reply(n,null,"Inna operacja już trwa.");return;}
+        if(imageRequest!=-1||screenshotRequest!=-1||pending!=-1||OperationService.busy()){reply(n,null,"Inna operacja już trwa.");return;}
         imageRequest=n;imageSelection=args;
         try{Intent intent=new Intent(kind.equals("recoveryImageScan")?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT_TREE);
             if(kind.equals("recoveryImageScan")){intent.setType("*/*");intent.addCategory(Intent.CATEGORY_OPENABLE);intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);}
@@ -150,8 +151,8 @@ public final class Main extends Activity {
         int n=pending;pending=-1;startOperation(n,pendingKind,new JSONArray());
     }
     private void trashScreenshots(int n,JSONArray args){
-        if(screenshotRequest!=-1||OperationService.busy()||!allowed()){reply(n,null,"Inna operacja już trwa.");return;}
-        screenshotRequest=n;worker.execute(()->{try{PendingIntent request=screenshots.prepare(Long.parseLong(args.getString(0)),new JSONArray(args.getString(1)));runOnUiThread(()->{try{startIntentSenderForResult(request.getIntentSender(),96,null,0,0,0);}catch(Exception ex){screenshotRequest=-1;reply(n,null,ex.getMessage());}});}catch(Exception ex){runOnUiThread(()->screenshotRequest=-1);reply(n,null,ex.getMessage());}});
+        if(screenshotRequest!=-1||imageRequest!=-1||pending!=-1||OperationService.busy()||!allowed()){reply(n,null,"Inna operacja już trwa.");return;}
+        screenshotRequest=n;worker.execute(()->{boolean leased=false;try{OperationService.beginLocal();leased=true;PendingIntent request=screenshots.prepare(Long.parseLong(args.getString(0)),new JSONArray(args.getString(1)));runOnUiThread(()->{try{startIntentSenderForResult(request.getIntentSender(),96,null,0,0,0);}catch(Exception ex){screenshotRequest=-1;reply(n,null,ex.getMessage());}});}catch(Exception ex){runOnUiThread(()->screenshotRequest=-1);reply(n,null,ex.getMessage());}finally{if(leased)OperationService.endLocal();}});
     }
     private void startOperation(int n,String kind,JSONArray args){
         if(screenshotRequest!=-1){reply(n,null,"Inna operacja już trwa.");return;}

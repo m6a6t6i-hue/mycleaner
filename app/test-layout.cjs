@@ -159,6 +159,8 @@ const {chromium}=require('playwright-core');
     await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
   }
   if(!mobile){
+    await page.evaluate(()=>confirmAndroidCleanup([],[],[{id:'bin',name:'Kosz C:',size:2000,count:1,deletable:true}],[]));
+    const acceptBin=page.getByRole('checkbox',{name:'Potwierdzam opróżnienie całego kosza tego dysku, również poza skanowanym folderem.'});const executeBin=page.getByRole('button',{name:'Potwierdzam sprzątanie',exact:true});assert.ok(await executeBin.isDisabled());await acceptBin.check();assert.ok(await executeBin.isEnabled());await page.getByRole('dialog').getByRole('button',{name:'Zamknij',exact:true}).click();
     await page.evaluate(()=>{
       const old={id:'old',path:'Story-v1.txt',size:10,time:1,cleanupEligible:true,versionKey:'story',versionNumber:'1'},newer={id:'new',path:'Story-v2.txt',size:20,time:2,cleanupEligible:true,versionKey:'story',versionNumber:'2'};
       state={root:'C:/Users/Test/Downloads',files:[old,newer],skipped:0};duplicates=[];families=[[old,newer]];decisions.clear();versionQueue.clear();trashRows=[];jump('Sprzątanie');

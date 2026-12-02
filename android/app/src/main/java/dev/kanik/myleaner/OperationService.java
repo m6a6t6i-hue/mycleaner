@@ -20,6 +20,9 @@ public final class OperationService extends Service {
     static RecoveryEngine recovery;
     static ImageRecovery imageRecovery;
     private static volatile Job job;
+    private static boolean localLease;
+    static synchronized void beginLocal()throws IOException{if(busy()||localLease)throw new IOException("Inna operacja już trwa.");localLease=true;}
+    static synchronized void endLocal(){localLease=false;}
     private volatile Thread runner;
     private PowerManager.WakeLock wake;
     private long lastNotice;
@@ -40,7 +43,7 @@ public final class OperationService extends Service {
     static boolean busy(){Job j=job;return j!=null&&!j.done;}
     static synchronized String start(Context c,String kind,JSONArray args)throws Exception{
         initialize(c);
-        if(busy())throw new IOException("Inna operacja już trwa.");
+        if(busy()||localLease)throw new IOException("Inna operacja już trwa.");
         if(!Arrays.asList("scan","cleanup","wipe","recoveryScan","recoveryCopy","recoveryImageScan","recoveryImageCopy","benchmark").contains(kind))throw new IOException("Nieznana operacja.");
         if(!kind.equals("wipe")&&!kind.equals("benchmark")&&!kind.startsWith("recoveryImage")&&!allowed(c))throw new IOException("Brak dostępu do plików.");
         Job previous=job,j=new Job(kind,args);job=j;
