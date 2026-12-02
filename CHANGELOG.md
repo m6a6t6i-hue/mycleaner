@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- Compact duplicate rows with selection checkbox and direct group navigation; readable retained location.
+- Standard scan buttons; no minimize-scan control; centered stop; cancelled scan returns to its origin after acknowledgement.
+- Full-width wipe progress map, simplified metrics and single primary percentage; consistent green storage bars.
+- Hide successful temporary-file cleanup messages and misleading relative benchmark bars; keep errors and cached-read caveat.
+
 ## 0.5.0
 
 - Shared neutral green visual system, flat circular cleanup action, compact home, desktop workspace and diagnostic-only device telemetry.
