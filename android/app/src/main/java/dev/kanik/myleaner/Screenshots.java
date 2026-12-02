@@ -46,7 +46,15 @@ final class Screenshots {
             if(x==null||!x.moveToFirst()||!e.same(entry(x)))throw new IOException("Plik zmienił się od skanowania.");
         }
         int side=preview?1280:192;
-        android.graphics.Bitmap bitmap=c.getContentResolver().loadThumbnail(e.uri,new android.util.Size(side,side),null);
+        android.graphics.Bitmap bitmap;
+        if(preview){
+            android.graphics.ImageDecoder.Source source=android.graphics.ImageDecoder.createSource(c.getContentResolver(),e.uri);
+            bitmap=android.graphics.ImageDecoder.decodeBitmap(source,(decoder,info,src)->{
+                int w=info.getSize().getWidth(),h=info.getSize().getHeight();float scale=Math.min(1f,(float)side/Math.max(w,h));
+                decoder.setTargetSize(Math.max(1,Math.round(w*scale)),Math.max(1,Math.round(h*scale)));
+                decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+            });
+        }else bitmap=c.getContentResolver().loadThumbnail(e.uri,new android.util.Size(side,side),null);
         try{
             int w=bitmap.getWidth(),h=bitmap.getHeight();
             if(Math.max(w,h)>side){

@@ -185,7 +185,7 @@ find("UWAGA — RYZYKO TRWAŁEJ UTRATY DANYCH",exact=True)
 find("Przeczytałem ostrzeżenie i rozumiem ryzyko.",tap=True,exact=True,scroll=True)
 find("Akceptuję i kontynuuję",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Rozpocznij skanowanie",tap=True,exact=True)
+find("Szybki skan",tap=True,exact=True)
 for attempt in range(15):
     if "settings" in "\n".join(line for line in adb("shell","dumpsys","activity","activities").lower().splitlines() if "resumedactivity" in line):
         break
@@ -309,7 +309,7 @@ with tempfile.TemporaryDirectory() as folder:
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-old.crdownload")
     adb("shell","touch","-t","202001010000","/data/media/0/Download/qa-keep.tmp")
 find("Wróć",tap=True,exact=True)
-find("Rozpocznij skanowanie",tap=True)
+find("Szybki skan",tap=True)
 find("Pliki tymczasowe",tap=True,exact=True,scroll=True)
 find("Usuń qa-old.crdownload",exact=True,scroll=True)
 tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
@@ -352,7 +352,7 @@ for path in [oldpath,trashpath]:
 assert adb("shell","sha256sum",newpath).split()[0]==hashlib.sha256(b"New version unique text").hexdigest()
 find("Gotowe",tap=True,exact=True,scroll=True)
 find("Sprzątanie",tap=True,exact=True,scroll=True)
-find("Rozpocznij skanowanie")
+find("Szybki skan")
 print("Default cleanup deleted old version and trash, retained latest and reset results.")
 
 # Recovery is independent of cleanup and preserves sources.

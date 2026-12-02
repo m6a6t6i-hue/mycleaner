@@ -97,8 +97,10 @@ class Files
     Dictionary<string,Item> items=new();
     static bool Plain(string p)=>(File.GetAttributes(p)&(FileAttributes.ReparsePoint|FileAttributes.System|FileAttributes.Hidden|FileAttributes.ReadOnly|FileAttributes.Offline|FileAttributes.Encrypted))==0;
     static FileStream Open(string p)=>new(p,FileMode.Open,FileAccess.Read,FileShare.Read,131072,FileOptions.SequentialScan);
-    public object Scan(string folder) {
-        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0;
+    public object Scan(string folder,bool full=false) {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        root=Path.GetFullPath(folder);items.Clear();identities.Clear(); int skipped=0,reusedHashes=0;long hashedBytes=0;
+        var cache=new WindowsScanCache(root,full);
         var dirs=new Stack<string>(); dirs.Push(root);
         bool downloads=string.Equals(root,Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),StringComparison.OrdinalIgnoreCase);
         while(dirs.Count>0) {
@@ -110,19 +112,23 @@ class Files
                     if(!Plain(p)){skipped++;continue;}
                     if(Directory.Exists(p)){dirs.Push(p);continue;}
                     var f=new FileInfo(p);using var stream=Open(p);
-                    string hash=Convert.ToHexString(SHA256.HashData(stream)); string id=Guid.NewGuid().ToString("N");
+                    string id=Guid.NewGuid().ToString("N");
                     // Only loose numbered downloads may become candidates.
                     bool eligible=downloads && dir==root && System.Text.RegularExpressions.Regex.IsMatch(f.Name,@"(?: *\([1-9][0-9]{0,2}\))+\.(pdf|txt|docx|xlsx|jpg|jpeg|png|mp3|mp4|msi|exe)$",System.Text.RegularExpressions.RegexOptions.IgnoreCase);
                     if(eligible){try{Native.CheckStreams(p);}catch(IOException){eligible=false;}}
-                    bool safe=false;string? version=null,number=null;bool temporary=false;
-                    if(SafeUserFile(p)&&stream.Length>0)try{identities[id]=Native.Inspect(stream);safe=true;version=VersionFamily(p,out number);
+                    bool safe=false;string? version=null,number=null;bool temporary=false;Native.Identity? snapshot=null;
+                    if(stream.Length>0)try{snapshot=Native.Inspect(stream);}catch(IOException){}
+                    string? hash=snapshot==null?null:cache.Match(p,snapshot);
+                    if(hash==null){hash=Convert.ToHexString(SHA256.HashData(stream));hashedBytes+=stream.Length;}else reusedHashes++;
+                    if(snapshot!=null){try{if(Native.Inspect(stream)!=snapshot)throw new IOException("Plik zmienił się podczas skanowania.");}catch(IOException){skipped++;continue;}cache.Add(p,snapshot,hash);}
+                    if(snapshot!=null&&SafeUserFile(p)){identities[id]=snapshot;safe=true;version=VersionFamily(p,out number);
                         temporary=PartialDownload(p)&&Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)&&f.LastWriteTimeUtc<=DateTime.UtcNow.AddDays(-30)&&stream.Length<=256L*1024*1024;
-                    }catch(IOException){}
+                    }
                     items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null,safe&&!PartialDownload(p),version,temporary,number);
                 } catch(Exception){skipped++;}
             } catch(Exception){skipped++;}
         }
-        return new {files=items.Values.ToArray(),skipped,root};
+        cache.Save();return new {files=items.Values.ToArray(),skipped,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
     }
     public string DiskRoot=>Path.GetPathRoot(root.Length>0?root:Environment.SystemDirectory)!;
     public void ResetScan(){items.Clear();identities.Clear();}
@@ -301,7 +307,7 @@ class Window:Form
                 else if(op=="diskHealth")result=await Task.Run(()=>DiskHealth.Read());
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
-                else if(op=="scan"){using var dlg=new FolderBrowserDialog();if(dlg.ShowDialog(this)!=DialogResult.OK){result=null;}else{cleanup.Reset();result=await Task.Run(()=>files.Scan(dlg.SelectedPath));}}
+                else if(op=="scan"){using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");using var dlg=new FolderBrowserDialog();var last=key.GetValue("LastScanFolder") as string;if(last!=null&&Directory.Exists(last))dlg.SelectedPath=last;if(dlg.ShowDialog(this)!=DialogResult.OK){result=null;}else{key.SetValue("LastScanFolder",dlg.SelectedPath);cleanup.Reset();result=await Task.Run(()=>files.Scan(dlg.SelectedPath,args.FirstOrDefault()=="full"));}}
                 else if(op=="view"){await Task.Yield();using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"capacity"=>files.Capacity(),"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
