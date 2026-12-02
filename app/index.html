@@ -221,38 +221,41 @@ body.mobile #body[data-screen=home] .system-dashboard{margin:12px 0 0}
  border:2px solid #359b78!important;box-shadow:none!important;
  transition:border-color .15s;cursor:pointer;-webkit-tap-highlight-color:transparent;
 }
-#body[data-screen=home] .cleanup-main .cleanup-orb:before{
+#body[data-screen=home] .cleanup-main .cleanup-orb{grid-area:1/1}
+#body[data-screen=home] .cleanup-main .cleanup-orb:before{content:none}
+.cleanup-main .orb-art{grid-area:1/1;position:relative;isolation:isolate;width:clamp(150px,44vw,188px);height:clamp(150px,44vw,188px);max-width:100%;aspect-ratio:1;align-self:center;justify-self:center;pointer-events:none;z-index:1}
+.cleanup-main .orb-art:before{
  content:'';position:absolute;inset:-5px;border:2px solid #6affc5;border-radius:50%;
  box-shadow:0 0 15px #35f5a9a0,0 0 31px #24d79860,inset 0 0 12px #51ffc25a;
  pointer-events:none;z-index:-1;animation:cleanup-halo 3.2s ease-in-out infinite;
 }
-.cleanup-orb .orb-ring,.cleanup-orb .orb-surface,.cleanup-orb .orb-ripple{position:absolute;pointer-events:none;border-radius:50%;display:block}
-.cleanup-orb .orb-ring{
+.orb-art .orb-ring,.orb-art .orb-surface,.orb-art .orb-ripple{position:absolute;pointer-events:none;border-radius:50%;display:block}
+.orb-art .orb-ring{
  inset:-2px;z-index:1;background:conic-gradient(from 0deg,transparent 0deg,#34cb9b55 65deg,#b3ffe2 100deg,#49ffb5 122deg,transparent 155deg,transparent 360deg);
  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
  mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 calc(100% - 2px));
  animation:cleanup-ring 3.2s linear infinite;
 }
-.cleanup-orb .orb-surface{inset:1px;overflow:hidden;z-index:-1}
-.cleanup-orb .orb-surface:after{
+.orb-art .orb-surface{inset:1px;overflow:hidden;z-index:-1}
+.orb-art .orb-surface:after{
  content:'';position:absolute;inset:-20% -45%;background:linear-gradient(115deg,transparent 35%,#9effd31a 43%,#8dffce65 50%,#49f5b322 58%,transparent 65%);
  transform:translateX(-100%);animation:cleanup-shine 3.2s ease-in-out infinite;
 }
-.cleanup-orb .orb-ripple{inset:0;border:2px solid #c0ffe4;opacity:0;z-index:1}
+.orb-art .orb-ripple{inset:0;border:2px solid #c0ffe4;opacity:0;z-index:1}
 #body[data-screen=home] .cleanup-main .cleanup-orb>.ui-icon,#body[data-screen=home] .cleanup-main .cleanup-orb>b,#body[data-screen=home] .cleanup-main .cleanup-orb>.cleanup-age{position:relative;z-index:2;transition:transform .12s ease-out}
 #body[data-screen=home] .cleanup-main .cleanup-orb>.ui-icon{display:block;width:46px;height:46px;stroke-width:1.55}
 #body[data-screen=home] .cleanup-main .cleanup-orb>.cleanup-age:empty{display:none}
 #body[data-screen=home] .cleanup-main .cleanup-orb:is(:active,.orb-pressed){border-color:#a6ffdc!important}
 .cleanup-orb:is(:active,.orb-pressed)>.ui-icon,.cleanup-orb:is(:active,.orb-pressed)>b,.cleanup-orb:is(:active,.orb-pressed)>.cleanup-age{transform:scale(.92)}
-.cleanup-orb.orb-pressed .orb-ripple{animation:cleanup-press .22s ease-out both}
+.cleanup-orb.orb-pressed+.orb-art .orb-ripple{animation:cleanup-press .22s ease-out both}
 @keyframes cleanup-halo{0%,100%{opacity:.22;transform:scale(1)}50%{opacity:.88;transform:scale(1.035)}}
 @keyframes cleanup-ring{to{transform:rotate(360deg)}}
 @keyframes cleanup-shine{0%,20%{transform:translateX(-100%);opacity:0}32%{opacity:.8}65%{transform:translateX(100%);opacity:0}100%{transform:translateX(100%);opacity:0}}
 @keyframes cleanup-press{0%{opacity:.95;transform:scale(.93)}100%{opacity:0;transform:scale(1.14)}}
 @media(prefers-reduced-motion:reduce){
- #body[data-screen=home] .cleanup-main .cleanup-orb:before,.cleanup-orb .orb-ring,.cleanup-orb .orb-surface:after,.cleanup-orb.orb-pressed .orb-ripple{animation:none!important}
- #body[data-screen=home] .cleanup-main .cleanup-orb:before{opacity:.35}
- .cleanup-orb .orb-surface:after{opacity:0}
+  .cleanup-main .orb-art:before,.orb-art .orb-ring,.orb-art .orb-surface:after,.cleanup-orb.orb-pressed+.orb-art .orb-ripple{animation:none!important}
+  .cleanup-main .orb-art:before{opacity:.35}
+ .orb-art .orb-surface:after{opacity:0}
  #body[data-screen=home] .cleanup-main .cleanup-orb>*{transition:none!important;transform:none!important}
 }
 
@@ -500,7 +503,7 @@ function showRiskWarning(){
  const label=el('label',null,actions,'risk-check');const c=el('input',null,label);c.type='checkbox';el('span',tr('Przeczytałem ostrzeżenie i rozumiem ryzyko.'),label);
  const error=el('p','',actions,'warn');error.id='riskError';error.setAttribute('role','alert');
  const accept=el('button',tr('Akceptuję i kontynuuję'),actions,'primary');accept.disabled=true;c.onchange=()=>{accept.disabled=!c.checked||riskSaving};
- accept.onclick=async()=>{if(!c.checked||riskSaving)return;riskSaving=true;accept.disabled=true;lang.disabled=true;c.disabled=true;error.textContent='';try{if(await rpc('riskAccept',RISK_REVISION)!==true)throw Error(tr('Nie można zapisać akceptacji. Spróbuj ponownie.'));riskAccepted=true;d.close();d.classList.remove('risk-dialog');d.removeAttribute('aria-labelledby');render();if(android)attachAndroidOperation()}catch(e){error.textContent=e.message;c.disabled=false;lang.disabled=false;accept.disabled=!c.checked}finally{riskSaving=false}};
+ accept.onclick=async()=>{if(!c.checked||riskSaving)return;riskSaving=true;accept.disabled=true;lang.disabled=true;c.disabled=true;error.textContent='';try{if(await rpc('riskAccept',RISK_REVISION)!==true)throw Error(tr('Nie można zapisać akceptacji. Spróbuj ponownie.'));riskAccepted=true;d.close();d.classList.remove('risk-dialog');d.removeAttribute('aria-labelledby');await render();scrollTopOfPage();if(android)attachAndroidOperation()}catch(e){error.textContent=e.message;c.disabled=false;lang.disabled=false;accept.disabled=!c.checked}finally{riskSaving=false}};
  if(!d.open)d.showModal();
 }
 async function startApp(){
@@ -883,7 +886,7 @@ async function startCleanupFromHome(){
 }
 function toolsMenu(host){
  const grid=el('div',null,host,'tool-grid');
- const center=el('div',null,grid,'cleanup-main');let pressing=false;const main=button(center,'',async()=>{if(pressing)return;pressing=true;main.classList.add('orb-pressed');try{if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,200));if(main.isConnected&&!locked)await startCleanupFromHome()}finally{pressing=false;main.classList.remove('orb-pressed')}},'tool-tile cleanup-orb');main.setAttribute('aria-label',tr('Sprzątanie'));for(const layer of ['orb-surface','orb-ring','orb-ripple']){const decoration=el('span',null,main,layer);decoration.setAttribute('aria-hidden','true')}main.append(icon('cleanupBroom'));el('b',tr('Sprzątanie'),main);const ageLabel=el('small','',main,'cleanup-age');const note=el('small',tr('Sprawdzanie historii…'),center,'cleanup-freshness');
+ const center=el('div',null,grid,'cleanup-main');let pressing=false;const main=button(center,'',async()=>{if(pressing)return;pressing=true;main.classList.add('orb-pressed');try{if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches)await new Promise(resolve=>setTimeout(resolve,200));if(!locked)await startCleanupFromHome()}finally{pressing=false;main.classList.remove('orb-pressed')}},'tool-tile cleanup-orb');main.id='home-cleanup';main.setAttribute('role','button');main.setAttribute('aria-label',tr('Sprzątanie'));main.append(icon('cleanupBroom'));el('b',tr('Sprzątanie'),main);const ageLabel=el('small','',main,'cleanup-age');const art=el('div',null,center,'orb-art');art.setAttribute('aria-hidden','true');for(const layer of ['orb-surface','orb-ring','orb-ripple'])el('span',null,art,layer);const note=el('small',tr('Sprawdzanie historii…'),center,'cleanup-freshness');
  readHistory().then(entries=>{if(!main.isConnected)return;const s=cleanupFreshness(entries);main.classList.toggle('fresh',s.fresh);main.classList.toggle('due',!s.fresh);main.classList.toggle('warm',!!s.warm);ageLabel.textContent=s.days===undefined?'':s.days===0?tr('Dzisiaj'):s.days+tr(' dni od sprzątania');note.textContent=s.label}).catch(()=>{if(main.isConnected){main.classList.add('due');note.textContent=tr('Czas na sprzątanie')}});
  for(const [label,desc,key,target] of [['Nadpisywanie wolnego miejsca',tr('Utrudnij odzyskanie usuniętych plików'),'drive','Nadpisywanie wolnego miejsca'],['Odzyskiwanie plików',tr('Przywróć dostępne pliki'),'restore','Odzyskiwanie plików'],['Stan dysku',tr('Zajętość i największe pliki'),'Zajętość','Stan dysku']]){
  const b=button(grid,'',()=>jump(target),'tool-tile'+(target==='Nadpisywanie wolnego miejsca'?' wipe':''));b.setAttribute('aria-label',tr(label));b.append(icon(key));const txt=el('span',null,b,'tool-text');el('b',tr(label),txt);el('small',desc,txt);b.append(icon('chevron'))}
