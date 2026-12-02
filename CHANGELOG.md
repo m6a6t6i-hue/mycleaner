@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.2
+
+- Compact cleanup confirmation, explicit operation types, optional details, consistent actions and concise safety warnings.
+- Remove redundant diagnostic scroll shortcut and unrelated file picker/compare shortcuts from storage and cleanup overviews. Preserve comparison in file/version details.
+
 ## 0.5.1
 
 - Compact duplicate rows with selection checkbox and direct group navigation; readable retained location.

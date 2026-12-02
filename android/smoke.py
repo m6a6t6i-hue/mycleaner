@@ -338,7 +338,7 @@ tree=ET.fromstring(adb("shell","cat","/data/local/tmp/myleaner-ui.xml"))
 assert any(n.get("text")=="Usuń qa-old.crdownload" and n.get("checked")=="false" for n in tree.iter("node")), "Partial download must not be preselected"
 find("Usuń qa-old.crdownload",tap=True,exact=True,scroll=True)
 find("Wykonaj sprzątanie",tap=True,scroll=True)
-find("Potwierdzam sprzątanie",tap=True,scroll=True)
+find("Usuń pliki",tap=True,scroll=True)
 # Background cleanup; it must not rely on WebView issuing per-file RPC calls.
 adb("shell","input","keyevent","KEYCODE_HOME")
 time.sleep(2)
