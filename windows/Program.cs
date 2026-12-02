@@ -226,7 +226,7 @@ class Files
 }
 class Window:Form
 {
-    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;CancellationTokenSource? cleaning;CancellationTokenSource? benchmarking;readonly WindowsCleanup cleanup=new();bool busy;
+    readonly WebView2 view=new(){Dock=DockStyle.Fill};readonly Files files=new();readonly WipeEngine wipe=new();readonly RecoveryEngine recovery=new();CancellationTokenSource? recovering;CancellationTokenSource? wiping;CancellationTokenSource? cleaning;CancellationTokenSource? benchmarking;readonly WindowsCleanup cleanup=new();bool busy,metricsBusy;
     static string ThemeMode(){try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");return key?.GetValue("Theme") as string??"system";}catch{return "system";}}
     static bool DarkSystem(){try{return (int)(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)??1)==0;}catch{return false;}}
     public int Result {get;private set;}
@@ -253,6 +253,11 @@ class Window:Form
               if(m.GetProperty("op").GetString()=="cleanupCancel"){cleaning?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="recoveryCancel"){recovering?.Cancel();Reply(n,true,null);return;}
               if(m.GetProperty("op").GetString()=="wipeCancel"){wiping?.Cancel();Reply(n,true,null);return;}
+              // Read-only telemetry must never reserve the file-operation lock.
+              if(m.GetProperty("op").GetString()=="systemMetrics"){
+                if(!RiskAccepted()||busy||metricsBusy){Reply(n,null,"Operacja w toku.");return;}
+                metricsBusy=true;try{Reply(n,await Task.Run(()=>SystemMetrics.Read()),null);}catch(Exception ex){Reply(n,null,ex.Message);}finally{metricsBusy=false;}return;
+              }
               if(busy){Reply(n,null,"Operacja w toku.");return;}busy=true;
               try{
                 string op=m.GetProperty("op").GetString()!;var args=m.GetProperty("args").EnumerateArray().Select(a=>a.GetString()!).ToArray();
@@ -264,7 +269,6 @@ class Window:Form
                 else if(op=="languageSet"){LocaleText.Set(args[0]);result=true;}
                 else if(op=="themeGet")result=new{mode=ThemeMode(),dark=DarkSystem()};
                 else if(op=="themeSet"){if(args[0]!="system"&&args[0]!="light"&&args[0]!="dark")throw new IOException("Nieznany motyw.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("Theme",args[0]);result=true;}
-                else if(op=="systemMetrics")result=await Task.Run(()=>SystemMetrics.Read());
                 else if(op=="checkUpdate")result=await SystemMetrics.CheckUpdate();
                 else if(op=="openDownloadPage"){System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://myappz.kanik.dev/myleaner/"){UseShellExecute=true});result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}
@@ -297,7 +301,7 @@ class Window:Form
                 else if(op=="diskHealth")result=await Task.Run(()=>DiskHealth.Read());
                 else if(op=="wipeCapacity")result=wipe.Capacity();
                 else if(op=="wipe"){using var token=new CancellationTokenSource();wiping=token;try{result=await Task.Run(()=>wipe.Run(long.Parse(args[0]),args[1].Split(','),bool.Parse(args[2]),token.Token,p=>{if(!IsDisposed)BeginInvoke((Action)(()=>{if(!IsDisposed)_=view.ExecuteScriptAsync("window.wipeProgress("+JsonSerializer.Serialize(p)+")");}));}));}finally{wiping=null;}}
-                else if(op=="scan"){cleanup.Reset();using var dlg=new FolderBrowserDialog();result=dlg.ShowDialog(this)==DialogResult.OK?await Task.Run(()=>files.Scan(dlg.SelectedPath)):null;}
+                else if(op=="scan"){using var dlg=new FolderBrowserDialog();if(dlg.ShowDialog(this)!=DialogResult.OK){result=null;}else{cleanup.Reset();result=await Task.Run(()=>files.Scan(dlg.SelectedPath));}}
                 else if(op=="view"){await Task.Yield();using var preview=new PreviewWindow(files.ForPreview(args[0],args.Length>1&&args[1]=="vault"));result=preview.ShowDialog(this)==DialogResult.OK;}
                 else result=await Task.Run<object?>(()=>op switch{"capacity"=>files.Capacity(),"equal"=>files.Compare(args[0],args[1]),"zip"=>files.ZipDiff(args[0],args[1]),"purge"=>files.Purge(args[0]),"preview"=>files.Preview(args[0]),"move"=>files.Move(args[0],args[1]),"moveVersion"=>files.Move(args[0],args[1],true),"vault"=>files.Quarantine(),"restore"=>files.Restore(args[0]),_=>throw new IOException()});
                 Reply(n,result,null);
