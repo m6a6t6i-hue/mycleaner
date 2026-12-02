@@ -46,7 +46,7 @@ def scroll_window(nodes):
         if bottom>top and top>upper:lower=min(lower,top-int(h*.035))
     return upper,lower
 
-def find(label, tap=False, seconds=90, exact=False, scroll=False):
+def find(label, tap=False, seconds=90, exact=False, scroll=False, editable=False):
     stop = time.monotonic() + seconds
     missing_scrolls = 0
     while time.monotonic() < stop:
@@ -75,7 +75,8 @@ def find(label, tap=False, seconds=90, exact=False, scroll=False):
                 continue
             if not exact and not any(l.casefold() in (node.get("text", "") + " " + node.get("content-desc", "")).casefold() for l in labels):
                 continue
-            if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") not in ("android.widget.Button","android.widget.CheckBox")):
+            allowed_roles = ("android.widget.EditText",) if editable else ("android.widget.Button","android.widget.CheckBox")
+            if tap and (node.get("clickable") != "true" or node.get("enabled") != "true" or node.get("class") not in allowed_roles):
                 # Ignore accessibility containers with all descendant text.
                 continue
             bounds = re.findall(r"\d+",node.get("bounds",""))
@@ -230,11 +231,18 @@ find("Wróć do sprzątania",tap=True,scroll=True)
 find("Wróć",tap=True,exact=True)
 # Use the new main-menu tile directly instead of swiping to a legacy result tile.
 find("Stan dysku",tap=True,exact=True,scroll=True)
+previous_query = "Wyszukaj największe pliki"
 for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrolny ABC"),("qa-pages.pdf","Strona 1 / 2"),("qa-video.mp4","Odtwarzacz")]:
-    find("Znajdź plik do podglądu",tap=True,scroll=True)
-    # The search field receives focus as soon as the picker opens.
+    find(("Wyszukaj największe pliki",previous_query),tap=True,scroll=True,editable=True)
+    adb("shell","input","keycombination","113","29")
+    adb("shell","input","keyevent","KEYCODE_DEL")
     adb("shell","input","text",filename)
-    find("Wybierz plik: "+filename,tap=True,exact=True)
+    previous_query = filename
+    keyboard = adb("shell","dumpsys","input_method")
+    if "mInputShown=true" in keyboard or "mIsInputViewShown=true" in keyboard:
+        adb("shell","input","keyevent","KEYCODE_BACK")
+    find("Szczegóły pliku: "+filename,tap=True,exact=True,scroll=True)
+    find("Podgląd "+filename,tap=True,exact=True,scroll=True)
     find(expected)
     if filename.endswith(".pdf"):
         find("›",tap=True)
@@ -243,7 +251,8 @@ for filename,expected in [("qa-photo.png","Obraz"),("qa-note.txt","Tekst kontrol
         find("Odtwórz",tap=True)
         find("Koniec nagrania")
     find("Obejrzano",tap=True)
-print("Photo and document previews opened and returned to results.")
+    find("Zamknij",tap=True,exact=True,scroll=True)
+print("Photo and document previews opened from file details and returned to storage results.")
 
 # Select reversible quarantine for the old version, then run one combined operation.
 find("Wróć",tap=True,exact=True)

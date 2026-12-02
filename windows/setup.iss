@@ -39,7 +39,9 @@ function ExtractZip(FileName, Destination: String): Boolean;
 var ExitCode: Integer; Params: String;
 begin
   ForceDirectories(Destination);
-  Params := '-NoProfile -NonInteractive -Command "Expand-Archive -LiteralPath ' + Chr(39) + FileName + Chr(39) + ' -DestinationPath ' + Chr(39) + Destination + Chr(39) + ' -Force"';
+  StringChangeEx(FileName, Chr(39), Chr(39) + Chr(39), True);
+  StringChangeEx(Destination, Chr(39), Chr(39) + Chr(39), True);
+  Params := '-NoProfile -NonInteractive -Command "Expand-Archive -ErrorAction Stop -LiteralPath ' + Chr(39) + FileName + Chr(39) + ' -DestinationPath ' + Chr(39) + Destination + Chr(39) + ' -Force"';
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), Params, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) and (ExitCode = 0);
 end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
