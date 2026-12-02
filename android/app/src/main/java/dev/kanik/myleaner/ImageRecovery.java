@@ -59,7 +59,7 @@ final class ImageRecovery {
                     String name="Mylean_"+id+"_"+Long.toHexString(h.offset)+"."+h.format;
                     try{
                         if(!h.hash.equals(r.hash(h.offset,h.size)))throw new IOException("Zawartość obrazu zmieniła się.");
-                        output=DocumentsContract.createDocument(cr,parent,h.format.equals("jpg")?"image/jpeg":h.format.equals("png")?"image/png":"audio/wav",name);
+                        output=DocumentsContract.createDocument(cr,parent,RawCarver.mime(h.format),name);
                         if(output==null)throw new IOException("Nie można utworzyć pliku.");
                         try(OutputStream out=cr.openOutputStream(output,"w")){
                             if(out==null)throw new IOException("Brak dostępu do pliku docelowego.");

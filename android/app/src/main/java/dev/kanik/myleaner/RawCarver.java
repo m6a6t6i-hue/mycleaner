@@ -94,6 +94,101 @@ final class RawCarver {
             p+=8+len+(len&1);
         }return p==end&&fmt&&data?n:0;
     }
+    static String mime(String type){
+        switch(type){case "jpg":return "image/jpeg";case "png":return "image/png";case "gif":return "image/gif";case "webp":return "image/webp";case "mp4":return "video/mp4";case "mov":return "video/quicktime";case "wav":return "audio/wav";default:return "application/octet-stream";}
+    }
+    static int le16(Reader r,long p)throws IOException{return r.u(p)|(r.u(p+1)<<8);}
+    // GIF data is composed of length-prefixed sub-blocks; the trailer alone is not enough.
+    static long gifBlocks(Reader r,long p,long end,boolean required)throws IOException{
+        int blocks=0;boolean data=false;
+        while(p<end&&++blocks<=1000000){r.check();int len=r.u(p++);if(len==0)return !required||data?p:-1;if(len>end-p)return -1;data=true;p+=len;}
+        return -1;
+    }
+    static long gif(Reader r,long o)throws IOException{
+        long end=Math.min(r.size,o+MAX_FILE);if(end-o<14||(!r.ascii(o,"GIF87a")&&!r.ascii(o,"GIF89a")))return 0;
+        int width=le16(r,o+6),height=le16(r,o+8),packed=r.u(o+10);if(width==0||height==0)return 0;
+        boolean global=(packed&128)!=0;long p=o+13;if(global)p+=3L*(1<<((packed&7)+1));int frames=0,blocks=0;
+        while(p<end&&++blocks<=100000){r.check();int type=r.u(p++);
+            if(type==0x3b)return frames>0?p-o:0;
+            if(type==0x21){if(p>=end)return 0;int label=r.u(p++);if(label==0xf9){if(p>end-6||r.u(p)!=4||r.u(p+5)!=0)return 0;p+=6;}
+                else{if(label==0xff||label==0x01){if(p>=end||r.u(p)!=(label==0xff?11:12))return 0;}p=gifBlocks(r,p,end,false);if(p<0)return 0;}continue;}
+            if(type!=0x2c||p>end-9)return 0;
+            int x=le16(r,p),y=le16(r,p+2),w=le16(r,p+4),h=le16(r,p+6),flags=r.u(p+8);
+            if(w==0||h==0||x+w>width||y+h>height)return 0;p+=9;
+            if((flags&128)!=0)p+=3L*(1<<((flags&7)+1));else if(!global)return 0;
+            if(p>=end)return 0;int lzw=r.u(p++);if(lzw<2||lzw>8)return 0;
+            p=gifBlocks(r,p,end,true);if(p<0)return 0;frames++;
+        }return 0;
+    }
+    static boolean webpPayload(Reader r,long p,long n,boolean lossless)throws IOException{
+        if(lossless)return n>=6&&r.u(p)==0x2f&&(r.u(p+4)&0xe0)==0;
+        return n>=11&&(r.u(p)&1)==0&&r.u(p+3)==0x9d&&r.u(p+4)==1&&r.u(p+5)==0x2a&&(le16(r,p+6)&0x3fff)>0&&(le16(r,p+8)&0x3fff)>0;
+    }
+    static long webp(Reader r,long o)throws IOException{
+        if(!r.ascii(o,"RIFF")||!r.ascii(o+8,"WEBP"))return 0;
+        long n=r.le(o+4)+8;if(n<26||n>MAX_FILE||n>r.size-o||(n&1)!=0)return 0;
+        long end=o+n,p=o+12;boolean extended=false,image=false,alpha=false;int chunks=0;
+        while(p<=end-8&&++chunks<=100000){
+            r.check();long len=r.le(p+4),data=p+8;if(len>end-data||len+(len&1)>end-data)return 0;
+            if((len&1)!=0&&r.u(data+len)!=0)return 0;
+            if(r.ascii(p,"VP8X")){if(p!=o+12||len!=10||(r.u(data)&0xc3)!=0||r.u(data+1)!=0||r.u(data+2)!=0||r.u(data+3)!=0)return 0;extended=true;} // static WebP only; animation flag rejected
+            else if(r.ascii(p,"ALPH")){if(!extended||alpha||image||len==0)return 0;alpha=true;}
+            else if(r.ascii(p,"VP8 ")||r.ascii(p,"VP8L")){boolean lossless=r.ascii(p,"VP8L");if(image||(alpha&&lossless)||!webpPayload(r,data,len,lossless))return 0;image=true;}
+            else if(r.ascii(p,"ANIM")||r.ascii(p,"ANMF"))return 0;
+            else if(!extended)return 0;
+            p=data+len+(len&1);
+        }return p==end&&image?n:0;
+    }
+    static final class Box {
+        final long data,end;final String type;
+        Box(long d,long e,String t){data=d;end=e;type=t;}
+    }
+    static Box box(Reader r,long p,long end)throws IOException{
+        if(p>end-8)return null;long n=r.be(p);int header=8;
+        if(n==1){if(p>end-16||r.be(p+8)!=0)return null;n=r.be(p+12);header=16;}
+        if(n<header||n>end-p)return null; // No size-to-EOF boxes in embedded data.
+        StringBuilder type=new StringBuilder();for(int k=4;k<8;k++)type.append((char)r.u(p+k));
+        return new Box(p+header,p+n,type.toString());
+    }
+    static final Set<String> MOVIE_BRANDS=new HashSet<>(Arrays.asList("isom","iso2","iso3","iso4","iso5","iso6","mp41","mp42","avc1","M4V ","qt  ","3gp4","3gp5","3gp6","MSNV"));
+    static final Set<String> TOP_BOXES=new HashSet<>(Arrays.asList("ftyp","moov","mdat","free","skip","wide","moof","sidx","mfra","styp"));
+    static List<Box> children(Reader r,Box parent)throws IOException{
+        List<Box> out=new ArrayList<>();long p=parent.data;
+        while(p<parent.end){r.check();if(out.size()>=10000)return null;Box b=box(r,p,parent.end);if(b==null)return null;out.add(b);p=b.end;}
+        return out;
+    }
+    static Box unique(List<Box> boxes,String type){if(boxes==null)return null;Box result=null;for(Box b:boxes)if(type.equals(b.type)){if(result!=null)return null;result=b;}return result;}
+    static boolean track(Reader r,Box track,long origin,List<Box> media)throws IOException{
+        List<Box> tr=children(r,track);Box mdia=unique(tr,"mdia");if(unique(tr,"tkhd")==null||mdia==null)return false;
+        List<Box> md=children(r,mdia);Box minf=unique(md,"minf");if(unique(md,"mdhd")==null||unique(md,"hdlr")==null||minf==null)return false;
+        Box table=unique(children(r,minf),"stbl");if(table==null)return false;
+        List<Box> st=children(r,table);Box offsets=unique(st,"stco"),wide=unique(st,"co64");if((offsets==null)==(wide==null))return false;
+        if(unique(st,"stsd")==null||unique(st,"stsc")==null||unique(st,"stts")==null||(unique(st,"stsz")==null&&unique(st,"stz2")==null))return false;
+        Box b=offsets!=null?offsets:wide;int stride=offsets!=null?4:8;
+        if(b.end-b.data<8||r.be(b.data)!=0)return false;long count=r.be(b.data+4);
+        if(count<1||count>1000000||b.end-b.data!=8+count*stride)return false;
+        for(long j=0;j<count;j++){if((j&1023)==0)r.check();long at=b.data+8+j*stride;if(stride==8&&r.be(at)!=0)return false;long offset=r.be(at+stride-4);if(offset>MAX_FILE)return false;long absolute=origin+offset;boolean valid=false;for(Box m:media)if(absolute>=m.data&&absolute<m.end){valid=true;break;}if(!valid)return false;}
+        return true;
+    }
+    // Only conservative, non-fragmented, self-contained files with explicit box sizes.
+    // Box/chunk offsets are checked; a valid candidate is not a full codec integrity guarantee.
+    static Hit movie(Reader r,long o)throws Exception{
+        long end=Math.min(r.size,o+MAX_FILE);Box f=box(r,o,end);if(f==null||!f.type.equals("ftyp")||f.end-f.data<8||(f.end-f.data)%4!=0||f.end-f.data>4096)return null;
+        StringBuilder brand=new StringBuilder();for(int j=0;j<4;j++)brand.append((char)r.u(f.data+j));String major=brand.toString();if(!MOVIE_BRANDS.contains(major))return null;
+        List<Box> media=new ArrayList<>();Box moov=null;long p=f.end,last=p;int boxes=0;
+        while(p<=end-8&&++boxes<=4096){r.check();StringBuilder name=new StringBuilder();for(int j=4;j<8;j++)name.append((char)r.u(p+j));String type=name.toString();
+            if(type.equals("ftyp")||!TOP_BOXES.contains(type))break;
+            if(type.equals("moof")||type.equals("sidx")||type.equals("mfra")||type.equals("styp"))return null;
+            Box b=box(r,p,end);if(b==null)return null;
+            if(type.equals("mdat")){if(b.end<=b.data||media.size()>=64)return null;media.add(b);}
+            if(type.equals("moov")){if(moov!=null)return null;moov=b;}
+            last=b.end;p=b.end;
+        }
+        if(boxes>4096||moov==null||media.isEmpty())return null;
+        List<Box> mv=children(r,moov);if(unique(mv,"mvhd")==null||unique(mv,"mvex")!=null)return null;
+        int tracks=0;for(Box b:mv)if(b.type.equals("trak")){if(++tracks>64||!track(r,b,o,media))return null;}if(tracks==0)return null;
+        return new Hit(o,last-o,major.equals("qt  ")?"mov":"mp4",r.hash(o,last-o));
+    }
     static Result scan(FileChannel channel,AtomicBoolean stop,Progress progress)throws Exception{
         Reader r=new Reader(channel,stop);Result result=new Result();byte[] b=new byte[1024*1024+11];long pos=0;int attempts=0;
         try{
@@ -105,12 +200,20 @@ final class RawCarver {
                     if(i+7<n&&b[i]==(byte)137&&b[i+1]==80&&b[i+2]==78&&b[i+3]==71&&b[i+4]==13&&b[i+5]==10&&b[i+6]==26&&b[i+7]==10)type="png";
                     else if(i+2<n&&b[i]==(byte)255&&b[i+1]==(byte)216&&b[i+2]==(byte)255)type="jpg";
                     else if(i+11<n&&b[i]==82&&b[i+1]==73&&b[i+2]==70&&b[i+3]==70&&b[i+8]==87&&b[i+9]==65&&b[i+10]==86&&b[i+11]==69)type="wav";
+                    else if(i+11<n&&b[i]==82&&b[i+1]==73&&b[i+2]==70&&b[i+3]==70&&b[i+8]==87&&b[i+9]==69&&b[i+10]==66&&b[i+11]==80)type="webp";
+                    else if(i+5<n&&b[i]==71&&b[i+1]==73&&b[i+2]==70&&b[i+3]==56&&(b[i+4]==55||b[i+4]==57)&&b[i+5]==97)type="gif";
+                    else if(i+7<n&&b[i+4]==102&&b[i+5]==116&&b[i+6]==121&&b[i+7]==112)type="movie";
                     if(type==null)continue;
                     if(++attempts>MAX_ATTEMPTS){result.limited=true;return result;}
                     long at=pos+i,len=0;
-                    try{len=type.equals("png")?png(r,at):type.equals("jpg")?jpeg(r,at):wav(r,at);}catch(EOFException ignored){}
-                    if(len>0){
-                        result.hits.add(new Hit(at,len,type,r.hash(at,len)));
+                    Hit hit=null;
+                    try{
+                        if(type.equals("movie"))hit=movie(r,at);
+                        else{switch(type){case "png":len=png(r,at);break;case "jpg":len=jpeg(r,at);break;case "wav":len=wav(r,at);break;case "gif":len=gif(r,at);break;case "webp":len=webp(r,at);break;default:break;}
+                            if(len>0)hit=new Hit(at,len,type,r.hash(at,len));}
+                    }catch(EOFException ignored){}
+                    if(hit!=null){
+                        len=hit.size;result.hits.add(hit);
                         if(result.hits.size()>=MAX_RESULTS){result.limited=true;return result;}
                         // Preserve other signatures in the image, but skip this validated contiguous record.
                         long next=at+len;if(next>=pos+count){pos=next-count;break;}i=(int)(next-pos)-1;

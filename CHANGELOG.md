@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+
+- Extend shared read-only carver with GIF, static WebP, and conservative non-fragmented MP4/MOV candidate detection (explicit atom sizes, track metadata and chunk offsets inside media data). No full decoding or guarantee of original deletion. Applies to accessible cache containers and RAW image scanning.
+- Preview GIF/WebP images, correct MIME types on export; test exact extracted bytes and rejection of malformed records.
+
 ## 0.4.0
 
 - Android: explicit read-only search for embedded JPEG, PNG and WAV in accessible cache/container files. Separate thumbnail/embedded labels, hash deduplication, bounded scan, verified extraction on demand and image preview. No claim of deleted originals.

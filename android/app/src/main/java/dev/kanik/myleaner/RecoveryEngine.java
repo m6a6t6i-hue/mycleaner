@@ -200,7 +200,7 @@ final class RecoveryEngine {
         }
     }
     String thumbnail(String id)throws Exception{
-        JSONObject e=entries.get(id);if(e==null||!e.has("offset")||!Arrays.asList("jpg","png").contains(e.optString("format"))||e.getLong("size")>32L*1024*1024)throw new IOException("Podgląd niedostępny.");
+        JSONObject e=entries.get(id);if(e==null||!e.has("offset")||!Arrays.asList("jpg","png","gif","webp").contains(e.optString("format"))||e.getLong("size")>32L*1024*1024)throw new IOException("Podgląd niedostępny.");
         File source=checked(e);byte[] bytes=new byte[(int)e.getLong("size")];
         try(FileInputStream in=new FileInputStream(source)){RawCarver.Reader reader=new RawCarver.Reader(in.getChannel(),new AtomicBoolean());long at=e.getLong("offset");if(!e.getString("hash").equals(reader.hash(at,bytes.length)))throw new IOException("Plik zmienił się od skanowania.");int n=reader.read(at,bytes,0,bytes.length);if(n!=bytes.length)throw new EOFException();}
         checked(e);android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);
