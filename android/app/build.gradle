@@ -1,4 +1,4 @@
-plugins { id 'com.android.application' version '8.7.3' }
+plugins { id 'com.android.application' version '9.5.3' }
 def signingPath = System.getenv('MYLEAN_SIGNING_STORE')
 def signingPassword = System.getenv('MYLEAN_SIGNING_PASSWORD')
 def signingAlias = System.getenv('MYLEAN_SIGNING_ALIAS')
