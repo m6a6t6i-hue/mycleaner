@@ -24,7 +24,28 @@ sealed class RecoveryEngine
     }
     readonly Dictionary<string,Candidate> candidates=new();
     static readonly Regex Entry=new(@"^r/[r-]\s+\*\s+(\d+(?:-\d+-\d+)?):\s+(.+)$",RegexOptions.CultureInvariant);
-    public RecoveryEngine(){string dir=Path.Combine(AppContext.BaseDirectory,"recovery");string tsk=Path.Combine(dir,"sleuthkit","sleuthkit-4.15.0-win32","bin");string photo=Path.Combine(dir,"photorec","testdisk-7.2","photorec_win.exe");if(File.Exists(Path.Combine(tsk,"fls.exe"))&&File.Exists(Path.Combine(tsk,"icat.exe")))toolDir=tsk;if(File.Exists(photo))photoExe=photo;}
+    static string? FindTool(string root,string name){
+        try{
+            if(!Directory.Exists(root)||(File.GetAttributes(root)&FileAttributes.ReparsePoint)!=0)return null;
+            var options=new EnumerationOptions{RecurseSubdirectories=true,AttributesToSkip=FileAttributes.ReparsePoint,IgnoreInaccessible=false};
+            var matches=Directory.EnumerateFiles(root,name,options).Take(2).ToArray();
+            return matches.Length==1?matches[0]:null;
+        }catch{return null;}
+    }
+    public RecoveryEngine(){
+        string dir=Path.Combine(AppContext.BaseDirectory,"recovery");
+        var fls=FindTool(Path.Combine(dir,"sleuthkit"),"fls.exe");var icat=FindTool(Path.Combine(dir,"sleuthkit"),"icat.exe");
+        if(fls!=null&&icat!=null&&string.Equals(Path.GetDirectoryName(fls),Path.GetDirectoryName(icat),StringComparison.OrdinalIgnoreCase))toolDir=Path.GetDirectoryName(fls);
+        photoExe=FindTool(Path.Combine(dir,"photorec"),"photorec_win.exe");
+    }
+    public bool VerifyInstalledTools(){
+        if(!Configured||!DeepConfigured)return false;
+        foreach(var (exe,flag) in new[]{(Path.Combine(toolDir!,"fls.exe"),"-V"),(Path.Combine(toolDir!,"icat.exe"),"-V"),(photoExe!,"/version")}){
+            using var process=Process.Start(new ProcessStartInfo(exe,flag){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)!});
+            if(process==null)return false;if(!process.WaitForExit(15000)){process.Kill(true);return false;}if(process.ExitCode!=0)return false;
+        }
+        return true;
+    }
     public bool Configured=>toolDir!=null&&File.Exists(Path.Combine(toolDir,"fls.exe"))&&File.Exists(Path.Combine(toolDir,"icat.exe"));
     public bool DeepConfigured=>photoExe!=null&&File.Exists(photoExe);
     public object Drives()=>DriveInfo.GetDrives().Where(d=>d.IsReady&&(d.DriveType==DriveType.Fixed||d.DriveType==DriveType.Removable)).Select(d=>new {id=d.Name,label=d.Name+" · "+d.DriveFormat,total=d.TotalSize}).ToArray();

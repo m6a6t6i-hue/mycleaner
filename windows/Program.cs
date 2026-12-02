@@ -8,14 +8,7 @@ static class Program
 {
     [STAThread] static int Main(string[] args)
     {
-        if (args.Contains("--recovery-tools-test")) {
-            var engine=new RecoveryEngine();if(!engine.Configured||!engine.DeepConfigured)return 9;
-            string root=Path.Combine(AppContext.BaseDirectory,"recovery");
-            foreach(var (exe,flag) in new[]{(Path.Combine(root,"sleuthkit","sleuthkit-4.15.0-win32","bin","fls.exe"),"-V"),(Path.Combine(root,"sleuthkit","sleuthkit-4.15.0-win32","bin","icat.exe"),"-V"),(Path.Combine(root,"photorec","testdisk-7.2","photorec_win.exe"),"/version")}){
-                using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,flag){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=Path.GetDirectoryName(exe)!});if(process==null)return 9;if(!process.WaitForExit(15000)){process.Kill(true);return 9;}if(process.ExitCode!=0)return 9;
-            }
-            return 0;
-        }
+        if (args.Contains("--recovery-tools-test")) return new RecoveryEngine().VerifyInstalledTools()?0:9;
         if (args.Contains("--self-test")) {
             using var a = new MemoryStream(new byte[]{1,2,3});
             using var b = new MemoryStream(new byte[]{1,2,3});
