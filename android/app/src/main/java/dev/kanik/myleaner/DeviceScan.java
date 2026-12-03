@@ -43,9 +43,14 @@ final class DeviceScan {
             }
             return VersionSafety.parse(path.getParent(),path.getName());
         }
+        String familyKey(){
+            if(!versionEligible)return null;
+            if(VersionVault.ext(path).equals("apk")){VersionSafety.Release r=release();return r==null?null:r.key;}
+            return VersionFamily.key(path);
+        }
         JSONObject json(int i)throws JSONException{
             VersionSafety.Release release=release();
-            return new JSONObject().put("cleanupEligible",cleanupEligible).put("versionKey",release==null?JSONObject.NULL:release.key).put("versionNumber",release==null?JSONObject.NULL:release.number).put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
+            return new JSONObject().put("cleanupEligible",cleanupEligible).put("versionKey",release==null?JSONObject.NULL:release.key).put("versionNumber",release==null?JSONObject.NULL:release.number).put("familyKey",familyKey()==null?JSONObject.NULL:familyKey()).put("id",Integer.toString(i)).put("path",path.getAbsolutePath())
                 .put("apk",apk).put("temporaryEligible",temporary!=null).put("versionEligible",versionEligible).put("hash",digest).put("sampleHash",sampleHash).put("size",size).put("time",time).put("group",group);
         }
     }

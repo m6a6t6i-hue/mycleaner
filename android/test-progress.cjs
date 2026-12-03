@@ -55,9 +55,17 @@ const apk=[f('a','Mytify-0.18.apk'),f('b','Mytify-0.21.apk'),f('c','Mytify-0.21 
 const exe=[f('e','Mytify-0.20.exe'),f('f','Mytify-0.21.exe')];
 assert.equal(context.productKey(apk),context.productKey(exe));
 assert.equal(context.numericRecommendation(apk,[[apk[1],apk[2]]]).keeper.id,'b');
-assert.equal(context.numericRecommendation(apk,[]).keeper,null);
+assert.equal(context.numericRecommendation(apk,[]).keeper.id,'b');
 assert.equal(context.numericRecommendation(exe,[]).keeper.id,'f');
 
+// Default plan keeps the newest version; old/revised markers order unnumbered revisions.
+assert.equal(families('Raport.docx','Raport poprawiony.docx'),1);
+assert.equal(context.numericRecommendation([f('o','Plan stary.docx',100,5),f('n','Plan.docx',100,1)],[]).keeper.id,'n');
+assert.equal(context.numericRecommendation([f('o','Raport.docx',100,1),f('n','Raport poprawiony.docx',100,2)],[]).keeper.id,'n');
+assert.equal(context.numericRecommendation([f('x','Notatki.txt',10,1),f('y','Notatki (1).txt',20,9)],[]).keeper.id,'y');
+const numberedOld=f('v1','Oferta_v1.docx',100,1),numberedNew=f('v2','Oferta_v2.docx',100,5),plainOld=f('p0','Oferta.docx',100,0.5),plainNew=f('p9','Oferta.docx',100,9);
+assert.ok(context.cleanupEstimates([[numberedOld,numberedNew,plainOld]],[],[],new Map(),new Map()).versionItems.has('p0'));
+assert.ok(!context.cleanupEstimates([[numberedOld,numberedNew,plainNew]],[],[],new Map(),new Map()).versionItems.has('p9'));
 const doc=[f('d1','Zanim_pozwole_ci_klamac_draft.docx',100,1),f('d2','Zanim_pozwole_ci_klamac_final.docx',200,3),f('d3','Zanim_pozwole_ci_klamac.docx',100,2)];
 assert.equal(context.numericRecommendation(doc,[]).keeper.id,'d2');
 const dust=[f('a','MLYN_ATARI_XE_V12_SPLASH_DUST-1.atr',100,2),f('b','MLYN_ATARI_XE_V12_SPLASH_DUST.atr',100,1)];
@@ -138,6 +146,9 @@ assert.equal(context.canQueueVersion(safeOld,safeNew),true);
 assert.equal(context.canQueueVersion({...safeOld,versionKey:'other'},safeNew),false);
 assert.equal(context.canQueueVersion({...safeOld,cleanupEligible:false},safeNew),false);
 assert.equal(context.canQueueVersion({...safeOld,versionNumber:'2'},safeNew),false);
+const famOld={id:'c',path:downloads+'Plan.docx',size:10,cleanupEligible:true,familyKey:'docx|plan'},famNew={...famOld,id:'d',path:downloads+'Plan poprawiony.docx'};
+assert.equal(context.canQueueVersion(famOld,famNew),true);
+assert.equal(context.canQueueVersion({...famOld,familyKey:'docx|inny'},famNew),false);
 
 // Large duplicate groups use one filename parse per item and a linear keeper selection.
 const largeCopies=Array.from({length:12000},(_,i)=>f(String(i),i?'Download/folder-'+i+'/asset (1).zip':'Download/asset.zip',100,1));

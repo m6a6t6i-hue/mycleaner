@@ -93,7 +93,8 @@ final class VersionVault {
         if(target==keep||target.size<=0||keep.size<=0||!FORMATS.contains(ext(target.path))||!ext(target.path).equals(ext(keep.path)))throw new IOException("Wybierz dwie różne wersje tego samego typu.");
         CleanupEngine.validatePath(target.path);CleanupEngine.validatePath(keep.path);
         validateLocation(target.path);validateLocation(keep.path);
-        if(!VersionSafety.pair(target.release(),keep.release()))throw new IOException("Brak potwierdzonej rodziny wersji.");
+        String family=target.familyKey();
+        if(!VersionSafety.pair(target.release(),keep.release())&&(family==null||!family.equals(keep.familyKey())))throw new IOException("Brak potwierdzonej rodziny wersji.");
         if(!target.unchanged()||!keep.unchanged()||Files.isSameFile(target.path.toPath(),keep.path.toPath()))throw new IOException("Plik zmienił się od skanowania.");
     }
     String review(List<DeviceScan.Item> files,int a,int b)throws Exception{

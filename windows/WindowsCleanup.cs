@@ -104,6 +104,9 @@ sealed class WindowsCleanup {
             var result=JsonSerializer.SerializeToElement(new WindowsCleanup().Run(f,new[]{"[]",JsonSerializer.Serialize(new[]{new[]{rows["story-v1.txt"],rows["story-v2.txt"],"delete"}}),"[]","[]"},CancellationToken.None,_=>{}));
             if(result.GetProperty("versions").GetInt32()!=1||result.GetProperty("bytes").GetInt64()!=3||File.Exists(v1)||File.ReadAllText(v2)!="new")return 13;
             try{f.Get(rows["story-v2.txt"]);return 14;}catch(IOException){}
+            string plan=Path.Combine(dir,"Plan.txt"),revised=Path.Combine(dir,"Plan poprawiony.txt");File.WriteAllText(plan,"old plan");File.WriteAllText(revised,"new plan, longer");
+            var g=new Files();var second=JsonSerializer.SerializeToElement(g.Scan(dir)).GetProperty("files").EnumerateArray().ToDictionary(x=>x.GetProperty("path").GetString()!,x=>x.GetProperty("id").GetString()!);
+            if(g.Get(second["Plan.txt"]).familyKey!="txt|plan"||g.DeletePair(second["Plan.txt"],second["Plan poprawiony.txt"],true,CancellationToken.None)!=8||File.Exists(plan)||!File.Exists(revised))return 15;
             return 0;
         }finally{Directory.Delete(dir,true);}
     }
