@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.5.5
+
+- Android: when one copy is in a folder Mylean does not clean (WhatsApp, Telegram, Android/media, Bluetooth), that copy is kept and the duplicate in Download/Documents/DCIM/... is removed. Previously the whole group stayed on disk. Hidden folders, Android/.Trash and Android/data are never used as the kept copy.
+- Duplicate rows that remove nothing now say why (older version, excluded, location) instead of a disabled checkbox and 0 B. The row title is the file that will be removed.
 
 - Older versions are planned for removal automatically; the newest version in each family is kept (highest version number, otherwise the most recently modified file). Every decision can still be changed per file.
 - Windows: older versions are moved to the Recycle Bin instead of being deleted permanently. Windows asks before permanently deleting a file that does not fit in the bin.

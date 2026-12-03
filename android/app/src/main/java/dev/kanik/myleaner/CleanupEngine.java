@@ -16,6 +16,27 @@ final class CleanupEngine {
         return s.startsWith(".")||Arrays.asList("android","whatsapp","backup","backups","node_modules","windows","appdata","programdata","program files","program files (x86)").contains(s.toLowerCase(Locale.ROOT));
     }
     static void validatePath(File path)throws IOException{validatePath(path,false);}
+    // A retained copy is only read, never modified. It may live in an app media folder
+    // (Android/media/..., WhatsApp, Telegram) so the duplicate in a public folder can go.
+    // Hidden folders (.Trash, .thumbnails, caches) and Android/data stay excluded.
+    static void validateKeeper(File path)throws IOException{
+        File root=Environment.getExternalStorageDirectory().getCanonicalFile();
+        String actual=path.getAbsolutePath(),canonical=path.getCanonicalPath();
+        if(!canonical.equals(actual)||!canonical.startsWith(root.getPath()+File.separator))throw new IOException("Ścieżka poza dozwoloną pamięcią lub dowiązanie.");
+        String[] parts=canonical.substring(root.getPath().length()+1).split("/");
+        if(parts.length<2)throw new IOException("Nieprawidłowa lokalizacja kopii.");
+        if(parts[0].equals("Android")&&!parts[1].equals("media"))throw new IOException("Chroniona lokalizacja.");
+        File current=root;
+        for(String part:parts){
+            if(part.startsWith("."))throw new IOException("Ukryta lokalizacja.");
+            current=new File(current,part);
+            if(Files.isSymbolicLink(current.toPath()))throw new IOException("Dowiązanie symboliczne.");
+        }
+    }
+    static boolean keeperAllowed(DeviceScan.Item keep){
+        if(keep.cleanupEligible)return true;
+        try{validateKeeper(keep.path);return DeviceScan.Item.regular(keep.identity)&&!TemporaryEngine.partialName(keep.path);}catch(Exception ex){return false;}
+    }
     static void validateScanDirectory(File dir)throws IOException{validatePath(dir,true);}
     private static void validatePath(File path,boolean directory)throws IOException{
         File root=Environment.getExternalStorageDirectory().getCanonicalFile();
@@ -35,8 +56,8 @@ final class CleanupEngine {
     static void verify(DeviceScan.Item target,DeviceScan.Item keep,AtomicBoolean stop)throws Exception{
         if(target==keep||target.group<0||target.group!=keep.group||target.size<=0||target.size!=keep.size
             ||target.digest==null||!target.digest.equals(keep.digest))throw new IOException("Brak potwierdzenia identyczności ze skanu.");
-        if(!target.cleanupEligible||!keep.cleanupEligible)throw new IOException("Chroniona lokalizacja lub plik.");
-        VersionVault.validateLocation(target.path);VersionVault.validateLocation(keep.path);
+        if(!target.cleanupEligible||!keeperAllowed(keep))throw new IOException("Chroniona lokalizacja lub plik.");
+        VersionVault.validateLocation(target.path);if(keep.cleanupEligible)VersionVault.validateLocation(keep.path);else validateKeeper(keep.path);
         if(TemporaryEngine.partialName(target.path)||TemporaryEngine.partialName(keep.path))throw new IOException("Niedokończone pobrania wymagają osobnego wyboru.");
         if(!target.unchanged()||!keep.unchanged()||Files.isSameFile(target.path.toPath(),keep.path.toPath()))
             throw new IOException("Plik zmienił się od skanowania albo wskazano ten sam plik.");
@@ -75,7 +96,7 @@ final class CleanupEngine {
             try{
                 verify(target,keep,stop);
                 if(stop.get())break;
-                VersionVault.validateLocation(target.path);VersionVault.validateLocation(keep.path);
+                VersionVault.validateLocation(target.path);if(keep.cleanupEligible)VersionVault.validateLocation(keep.path);else validateKeeper(keep.path);
                 if(!target.unchanged()||!keep.unchanged())throw new IOException("Plik zmienił się przed usunięciem.");
                 Files.delete(target.path.toPath());
                 removed.put(Integer.toString(id));bytes+=target.size;

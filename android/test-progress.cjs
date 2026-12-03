@@ -46,10 +46,16 @@ assert.equal(context.nameMatches([original,numbered],[[original,numbered]]).leng
 
 const f=(id,path,size=100,time=1)=>({id,path,size,time});
 assert.equal(context.duplicateGroups([[f('a','i.html',0),f('b','Movies/.thumbnails/.nomedia',0)]]).length,0);
-const jpg=[f('a','/storage/emulated/0/DCIM/14.JPG'),f('b','/storage/emulated/0/DCIM/14-Kopiuj(1).JPG'),f('c','/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/IMG.jpg')];
-assert.equal(context.duplicateChoice(jpg).keeper.id,'a');
+const jpg=[{...f('a','/storage/emulated/0/DCIM/14.JPG'),cleanupEligible:true},{...f('b','/storage/emulated/0/DCIM/14-Kopiuj(1).JPG'),cleanupEligible:true},f('c','/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/IMG.jpg')];
+// The WhatsApp copy cannot be removed, so it is kept and the public duplicates go.
+assert.equal(context.duplicateChoice(jpg).keeper.id,'c');
 assert.equal(context.duplicateChoice(jpg).candidates.length,2);
-assert.equal(context.duplicateChoice(jpg).protected.length,1);
+assert.equal(context.duplicateChoice(jpg).protected.length,0);
+assert.equal(context.keeperPath(jpg[2]),true);
+assert.equal(context.keeperPath(f('t','/storage/emulated/0/Android/.Trash/IMG.jpg')),false);
+assert.equal(context.keeperPath(f('d','/storage/emulated/0/Android/data/x/IMG.jpg')),false);
+assert.equal(context.duplicateChoice([jpg[0],f('h','/storage/emulated/0/DCIM/.thumbnails/14.JPG')]).keeper.id,'a');
+assert.equal(context.duplicateChoice([jpg[0],f('bt','/storage/emulated/0/Bluetooth/14.JPG')]).keeper.id,'bt');
 assert.equal(context.duplicateChoice(jpg,'b').keeper.id,'b');
 const apk=[f('a','Mytify-0.18.apk'),f('b','Mytify-0.21.apk'),f('c','Mytify-0.21 (1).apk'),f('d','Mytify-final.apk')];
 const exe=[f('e','Mytify-0.20.exe'),f('f','Mytify-0.21.exe')];
