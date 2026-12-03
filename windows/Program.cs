@@ -348,7 +348,7 @@ class Window:Form
                 else if(op=="relaunchElevated"){
                     // Raw disk access (\\.\C:) needs administrator rights; restart elevated on the recovery page.
                     try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!,"--page-recovery"){UseShellExecute=true,Verb="runas"});result=true;BeginInvoke((Action)Close);}
-                    catch(System.ComponentModel.Win32Exception e)when(e.NativeErrorCode==1223){result=false;}
+                    catch(System.ComponentModel.Win32Exception uac)when(uac.NativeErrorCode==1223){result=false;}
                 }
                 
                 else if(op=="recoveryDeep"){
