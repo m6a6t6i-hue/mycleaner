@@ -19,7 +19,7 @@ jobs:
       - run: python3 app/vector-animations.py
       - run: npm install --prefix "$RUNNER_TEMP/ui" playwright-core@1.56.1
       - run: NODE_PATH="$RUNNER_TEMP/ui/node_modules" node app/test-layout.cjs
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Myleaner-UI
           path: screens/*.png
@@ -85,7 +85,7 @@ jobs:
           if ($test.ExitCode -ne 0) { throw 'Recovery engines missing after installation' }
           $test = Start-Process -FilePath (Join-Path $dest 'Myleaner.exe') -ArgumentList '--ui-test' -Wait -PassThru
           if ($test.ExitCode -ne 0) { throw 'Installed application UI failed' }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Myleaner-Windows-x64
           path: |
@@ -191,7 +191,7 @@ jobs:
           mkdir -p android-dist
           cp "$MYLEAN_SMOKE_APK" android-dist/Mylean.apk
           cp LICENSE THIRD-PARTY-NOTICES.md android-dist/
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.signing.outputs.stable == 'true'
         with:
           name: Myleaner-Android
