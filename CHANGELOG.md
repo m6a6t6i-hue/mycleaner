@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.6
+
+- Windows recovery: without administrator rights the recovery page explains why and offers "Restart as administrator"; Mylean restarts elevated directly on the recovery page (separate WebView profile for the elevated instance). Previously every scan failed with a raw "access denied" error.
+- Recovery errors are shown once, in plain language (no access, BitLocker, unknown file system), with technical details folded away. Repeated attempts no longer stack error banners.
+
 ## 0.5.5
 
 - Android: when one copy is in a folder Mylean does not clean (WhatsApp, Telegram, Android/media, Bluetooth), that copy is kept and the duplicate in Download/Documents/DCIM/... is removed. Previously the whole group stayed on disk. Hidden folders, Android/.Trash and Android/data are never used as the kept copy.

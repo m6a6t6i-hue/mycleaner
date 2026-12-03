@@ -35,7 +35,7 @@ static class Program
             }finally{temp.Delete(true);}
         }
         ApplicationConfiguration.Initialize();
-        using var window=new Window(args.Contains("--ui-test"));Application.Run(window);
+        using var window=new Window(args.Contains("--ui-test"),args.Contains("--page-recovery"));Application.Run(window);
         return window.Result;
     }
 }
@@ -284,14 +284,16 @@ class Window:Form
     static string ThemeMode(){try{using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");return key?.GetValue("Theme") as string??"system";}catch{return "system";}}
     static bool DarkSystem(){try{return (int)(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1)??1)==0;}catch{return false;}}
     public int Result {get;private set;}
-    public Window(bool smoke){
+    static bool Elevated(){using var id=System.Security.Principal.WindowsIdentity.GetCurrent();return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);}
+    readonly bool startRecovery;
+    public Window(bool smoke,bool startRecovery=false){this.startRecovery=startRecovery;
         if(smoke)Result=4;
         var timeout=new System.Windows.Forms.Timer{Interval=60000};
         if(smoke){timeout.Tick+=(_,_)=>{timeout.Stop();Close();};timeout.Start();}
         FormClosed+=(_,_)=>{timeout.Dispose();wiping?.Cancel();recovering?.Cancel();cleaning?.Cancel();benchmarking?.Cancel();scanning?.Cancel();};
         Text="Mylean";Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); Width=1280;Height=840;MinimumSize=new System.Drawing.Size(720,520);Controls.Add(view);Shown+=async (_,_)=>{
           try{
-            view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner","WebView")};
+            view.CreationProperties=new(){UserDataFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Myleaner",Elevated()?"WebView-admin":"WebView")};
             await view.EnsureCoreWebView2Async();
             view.CoreWebView2.Settings.AreDevToolsEnabled=false;
             bool lastDark=DarkSystem();var themeWatch=new System.Windows.Forms.Timer{Interval=1000};
@@ -342,7 +344,12 @@ class Window:Form
                 else if(op=="scanRulesSet"){new WindowsScanRules(args[0]);using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("ScanRules",args[0]);files.ResetScan();cleanup.Reset();result=true;}
                 else if(op=="historyGet"){using var key=Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Myleaner");result=key?.GetValue("OperationHistory") as string??"[]";}
                 else if(op=="historySet"){if(args[0].Length>32768)throw new IOException("Historia jest zbyt duża.");using var json=JsonDocument.Parse(args[0]);if(json.RootElement.ValueKind!=JsonValueKind.Array||json.RootElement.GetArrayLength()>50)throw new IOException("Nieprawidłowa historia.");using var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(@"Software\Myleaner");key.SetValue("OperationHistory",args[0]);result=true;}
-                else if(op=="recoveryInfo")result=new{configured=recovery.Configured,deepConfigured=recovery.DeepConfigured,drives=recovery.Drives()};
+                else if(op=="recoveryInfo")result=new{configured=recovery.Configured,deepConfigured=recovery.DeepConfigured,drives=recovery.Drives(),elevated=Elevated()};
+                else if(op=="relaunchElevated"){
+                    // Raw disk access (\\.\C:) needs administrator rights; restart elevated on the recovery page.
+                    try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!,"--page-recovery"){UseShellExecute=true,Verb="runas"});result=true;BeginInvoke((Action)Close);}
+                    catch(System.ComponentModel.Win32Exception uac)when(uac.NativeErrorCode==1223){result=false;}
+                }
                 
                 else if(op=="recoveryDeep"){
                     bool image=args[0]=="image";
@@ -390,7 +397,7 @@ class Window:Form
                     Result=ok&&smokeRiskAccepted&&PreviewWindow.CheckImage(this)?0:5;
                 }catch{Result=5;}Close();
             };
-            using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);view.NavigateToString(r.ReadToEnd());
+            using var s=Assembly.GetExecutingAssembly().GetManifestResourceStream("Myleaner.index")!;using var r=new StreamReader(s);if(startRecovery)await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync("window.myleanerStartTab='Odzyskiwanie plików'");view.NavigateToString(r.ReadToEnd());
           }catch(Exception ex){if(!smoke)MessageBox.Show(ex.Message,"Myleaner");Close();}
         };
     }
