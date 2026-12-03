@@ -6,11 +6,11 @@ namespace Myleaner;
 // Name family shared with Android (VersionFamily.java) and the UI (familyKey field).
 // Two files are revisions of one document when they have the same extension and the same
 // words after dropping numbers, version/stage/copy markers and punctuation.
-static class VersionFamily
+static class NameFamily
 {
     internal static readonly HashSet<string> Formats=new(StringComparer.Ordinal){"doc","docx","odt","rtf","pdf","txt","md","xls","xlsx","ods","csv","ppt","pptx","odp","zip","7z","tar","gz","apk","aab","exe","msi","cs","js","ts","py","java","kt","cpp","h","json","xml","yaml","yml"};
     static readonly HashSet<string> Markers=new(StringComparer.Ordinal);
-    static VersionFamily(){
+    static NameFamily(){
         const string words="v ver vers version wersja wer wersji wers rev revision revision version versao versie versione verze verzia версия версія редакция редакція نسخة إصدار 版本 版 バージョン 버전 "+
             "rc release candidate kandydat do wydania candidato a lanzamiento lancamento релиз кандидат на випуск 候选版 候選版 リリース候補 출시 후보 "+
             "final finalna finalny finalowa koncowa ostateczna ostateczny finale finalizada definitiva definitivo definitive endfassung endgultig definitief konecna финальная финал окончательная фінальна остаточна نهائي نهائية 正式版 最终版 最終版 確定版 최종본 최종 "+

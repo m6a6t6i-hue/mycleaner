@@ -19,7 +19,7 @@ static class Program
             var recovered=RecoveryEngine.Parse("r/r * 42-128-1:\told.txt\t2020-01-01\t2020-01-01\t2020-01-01\t2020-01-01\t12\t0\t0");if(recovered?.size!=12||recovered.id!="42-128-1"||RecoveryEngine.Parse("r/r 42:\tactive.txt")!=null)return 6;
             if(!RecoveryEngine.DeepCommands("jpg,pdf").EndsWith("jpg,enable,pdf,enable,wholespace,search"))return 7;
             try{RecoveryEngine.DeepCommands("jpg,search");return 8;}catch(IOException){}
-            if(VersionFamily.Key("Raport v2.docx")!="docx|raport"||VersionFamily.Key("raport (1).docx")!="docx|raport"||VersionFamily.Key("Raport poprawiony.docx")!="docx|raport"||VersionFamily.Key("Faktura.pdf")==VersionFamily.Key("Raport.pdf")||VersionFamily.Key("IMG_1.jpg")!=null||VersionFamily.Key("2023.pdf")!=null)return 39;
+            if(NameFamily.Key("Raport v2.docx")!="docx|raport"||NameFamily.Key("raport (1).docx")!="docx|raport"||NameFamily.Key("Raport poprawiony.docx")!="docx|raport"||NameFamily.Key("Faktura.pdf")==NameFamily.Key("Raport.pdf")||NameFamily.Key("IMG_1.jpg")!=null||NameFamily.Key("2023.pdf")!=null)return 39;
             var temp=Directory.CreateTempSubdirectory("Myleaner-test");
             try {
                 string p=Path.Combine(temp.FullName,"source.txt"),q=Path.Combine(temp.FullName,"moved.txt");
@@ -166,7 +166,7 @@ class Files
                     if(snapshot!=null&&SafeUserFile(p)){try{zoneHash=ZoneHash(p,snapshot);if(Native.Inspect(stream)!=snapshot)throw new IOException("Plik zmienił się podczas skanowania.");identities[id]=snapshot;safe=true;version=VersionFamily(p,out number);}catch(IOException){safe=false;}
                         temporary=PartialDownload(p)&&Path.GetDirectoryName(p)!.Equals(DownloadRoot,StringComparison.OrdinalIgnoreCase)&&f.LastWriteTimeUtc<=DateTime.UtcNow.AddDays(-30)&&stream.Length<=256L*1024*1024;
                     }
-                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null||safe&&VersionFamily.Key(p)!=null,safe&&!PartialDownload(p),version,temporary&&safe,number,zoneHash,safe?VersionFamily.Key(p):null);
+                    items[id]=new(id,Path.GetRelativePath(root,p),stream.Length,new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeMilliseconds(),hash,eligible,version!=null||safe&&NameFamily.Key(p)!=null,safe&&!PartialDownload(p),version,temporary&&safe,number,zoneHash,safe?NameFamily.Key(p):null);
             }catch(OperationCanceledException){throw;}catch(Exception){skipped++;}finally{checkedFiles++;Report("Odczytywanie plików",p,checkedFiles,pending.Count);}
         }
         stop.ThrowIfCancellationRequested();Report("Odczytywanie plików",root,pending.Count,pending.Count,true);cache.Save();return new {files=items.Values.ToArray(),skipped,excluded,protectedCount,root,scanMode=full?"full":"incremental",timings=new{totalMs=clock.ElapsedMilliseconds,reusedHashes,hashedBytes}};
@@ -190,7 +190,7 @@ class Files
             throw new IOException("Niepotwierdzona para plików.");
         if(version){
             bool named=t.versionKey!=null&&t.versionKey==k.versionKey&&t.versionNumber!=null&&t.versionNumber!=k.versionNumber&&VersionFamily(PathOf(target),out var tn)==t.versionKey&&VersionFamily(PathOf(keeper),out var kn)==k.versionKey&&tn==t.versionNumber&&kn==k.versionNumber;
-            bool family=t.familyKey!=null&&t.familyKey==k.familyKey&&VersionFamily.Key(PathOf(target))==t.familyKey&&VersionFamily.Key(PathOf(keeper))==k.familyKey;
+            bool family=t.familyKey!=null&&t.familyKey==k.familyKey&&NameFamily.Key(PathOf(target))==t.familyKey&&NameFamily.Key(PathOf(keeper))==k.familyKey;
             if(!named&&!family&&!CounterPair(t,k,PathOf(target),PathOf(keeper)))throw new IOException("Brak potwierdzonej rodziny wersji.");
         }else if(t.size!=k.size||t.hash!=k.hash||t.zoneHash==null||k.zoneHash==null||t.zoneHash!=k.zoneHash)throw new IOException("Kopie różnią się zawartością lub metadanymi.");
         if(ZoneHash(PathOf(target),ti)!=t.zoneHash||ZoneHash(PathOf(keeper),ki)!=k.zoneHash)throw new IOException("Metadane pobrania zmieniły się.");

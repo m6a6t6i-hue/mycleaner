@@ -4,7 +4,7 @@ import java.text.Normalizer;
 import java.util.*;
 import java.util.regex.*;
 
-// Name family shared with Windows (VersionFamily.cs) and the UI (familyKey field).
+// Name family shared with Windows (NameFamily.cs) and the UI (familyKey field).
 // Two files are revisions of one document when they have the same extension and the same
 // words after dropping numbers, version/stage/copy markers and punctuation.
 final class VersionFamily {
