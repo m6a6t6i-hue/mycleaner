@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.5
 
 - Older versions are planned for removal automatically; the newest version in each family is kept (highest version number, otherwise the most recently modified file). Every decision can still be changed per file.
 - Windows: older versions are moved to the Recycle Bin instead of being deleted permanently. Windows asks before permanently deleting a file that does not fit in the bin.
