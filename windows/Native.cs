@@ -61,4 +61,16 @@ static class Native
             if(!SetFileInformationByHandle(stream.SafeFileHandle,3,p,(uint)size))throw new IOException("System odmówił przeniesienia pliku.");
         }finally{Marshal.FreeHGlobal(p);}
     }
+    [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+    struct ShellOp {public IntPtr hwnd;public uint func;public string from;public string? to;public ushort flags;public bool aborted;public IntPtr mappings;public string? title;}
+    [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern int SHFileOperationW(ref ShellOp op);
+    // FO_DELETE with FOF_ALLOWUNDO: move to the Recycle Bin. FOF_WANTNUKEWARNING makes Windows ask
+    // before permanently deleting a file that does not fit in the bin, instead of silently doing it.
+    public static void Recycle(string path){
+        if(!File.Exists(path))throw new IOException("Plik nie istnieje.");
+        var op=new ShellOp{func=3,from=Path.GetFullPath(path)+"\0\0",flags=0x0004|0x0010|0x0040|0x0400|0x4000};
+        int hr=SHFileOperationW(ref op);
+        if(hr!=0||op.aborted)throw new IOException("Windows nie przeniósł pliku do Kosza (kod "+hr+").");
+        if(File.Exists(path))throw new IOException("Plik nadal istnieje po przeniesieniu do Kosza.");
+    }
 }

@@ -111,7 +111,7 @@ jobs:
       - run: node android/test-progress.cjs
       - name: Native version safety tests
         run: |
-          javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/VersionSafety.java android/VersionSafetyTest.java
+          javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/VersionSafety.java android/app/src/main/java/dev/kanik/myleaner/VersionFamily.java android/VersionSafetyTest.java
           java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.VersionSafetyTest
           javac -d "$RUNNER_TEMP/version-tests" android/app/src/main/java/dev/kanik/myleaner/ScanFingerprint.java android/ScanFingerprintTest.java
           java -cp "$RUNNER_TEMP/version-tests" dev.kanik.myleaner.ScanFingerprintTest

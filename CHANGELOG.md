@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Older versions are planned for removal automatically; the newest version in each family is kept (highest version number, otherwise the most recently modified file). Every decision can still be changed per file.
+- Windows: older versions are moved to the Recycle Bin instead of being deleted permanently. Windows asks before permanently deleting a file that does not fit in the bin.
+- Shared name family (`familyKey`) in the Windows and Android engines: revisions are recognized after dropping numbers and version, stage and copy markers (for example `Raport.docx`, `Raport v2.docx`, `Raport poprawiony.docx`, `Raport - Kopia.docx`). The engines re-check the family before removal.
+- New stage markers: old/stara/poprzednia (older) and poprawiona/nowa/latest/updated (newer than an unmarked file).
+- Ambiguous families no longer stay unresolved; the most recently modified file is kept.
+
 ## 0.5.2
 
 - Compact cleanup confirmation, explicit operation types, optional details, consistent actions and concise safety warnings.
